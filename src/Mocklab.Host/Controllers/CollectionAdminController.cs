@@ -263,16 +263,19 @@ public class CollectionAdminController(
         if (result.Skipped)
             return BadRequest(new { Error = "Invalid import data format: " + result.SkipReason });
 
-        var message = result.SkippedDuplicates > 0
-            ? $"Successfully imported collection '{result.CollectionName}' with {result.ImportedCount} mock(s). {result.SkippedDuplicates} duplicate(s) (same method and route) skipped."
-            : $"Successfully imported collection '{result.CollectionName}' with {result.ImportedCount} mock(s)";
+        var message = $"Successfully imported collection '{result.CollectionName}' with {result.ImportedCount} mock(s)";
+        if (result.SkippedDuplicates > 0)
+            message += $". {result.SkippedDuplicates} duplicate(s) (same method and route) skipped";
+        if (result.SkippedInvalid > 0)
+            message += $". {result.SkippedInvalid} invalid mock(s) skipped";
 
         return Ok(new
         {
             Message = message,
             CollectionId = result.CollectionId,
             ImportedCount = result.ImportedCount,
-            SkippedDuplicates = result.SkippedDuplicates
+            SkippedDuplicates = result.SkippedDuplicates,
+            SkippedInvalid = result.SkippedInvalid
         });
     }
 }

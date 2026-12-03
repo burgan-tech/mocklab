@@ -106,4 +106,34 @@ public class SeedImporterTests(MocklabWebAppFactory factory) : IClassFixture<Moc
         Assert.True(noMocks.Skipped);
         Assert.True(notAnObject.Skipped);
     }
+
+
+    [Fact]
+    public async Task Skips_and_counts_mocks_that_fail_validation()
+    {
+        const string json = """
+            {
+              "collection": { "name": "seed-invalid" },
+              "mocks": [
+                { "httpMethod": "GET", "route": "/seed-invalid/ok", "responses": [ { "kind": "Default", "statusCode": 200, "responseBody": "{}" } ] },
+                { "httpMethod": "GET", "route": "/seed-invalid/two-defaults", "responses": [
+                    { "kind": "Default", "statusCode": 200, "responseBody": "{}" },
+                    { "kind": "Default", "statusCode": 500, "responseBody": "{}" } ] },
+                { "httpMethod": "GET", "route": "/seed-invalid/no-field", "responses": [
+                    { "kind": "Default", "statusCode": 200, "responseBody": "{}" },
+                    { "kind": "Conditional", "statusCode": 500, "responseBody": "{}" } ] }
+              ]
+            }
+            """;
+
+        var result = await ImportAsync(json);
+
+        Assert.False(result.Skipped);
+        Assert.Equal(1, result.ImportedCount);
+        Assert.Equal(2, result.SkippedInvalid);
+        Assert.Equal(0, result.SkippedDuplicates);
+        var routes = await factory.WithDbAsync(db => db.MockResponses
+            .Where(m => m.Route.StartsWith("/seed-invalid/")).Select(m => m.Route).ToListAsync());
+        Assert.Equal(["/seed-invalid/ok"], routes);
+    }
 }

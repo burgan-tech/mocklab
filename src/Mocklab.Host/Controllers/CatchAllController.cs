@@ -165,14 +165,15 @@ public class CatchAllController(
         stopwatch.Stop();
 
         // Log the request
-        await LogRequestAsync(requestMethod, requestPath, queryString, requestBody, mockResponse, responseStatusCode, stopwatch.ElapsedMilliseconds);
+        // A mock without a usable response answered 404: keep its id for diagnosis but do not count it as matched.
+        await LogRequestAsync(requestMethod, requestPath, queryString, requestBody, mockResponse, selected != null, responseStatusCode, stopwatch.ElapsedMilliseconds);
 
         return result;
     }
 
     private async Task LogRequestAsync(
         string method, string path, string? queryString, string? requestBody,
-        Models.MockResponse? matchedMock, int responseStatusCode, long responseTimeMs)
+        Models.MockResponse? matchedMock, bool isMatched, int responseStatusCode, long responseTimeMs)
     {
         try
         {
@@ -186,7 +187,7 @@ public class CatchAllController(
                 MatchedMockId = matchedMock?.Id,
                 MatchedMockDescription = matchedMock?.Description,
                 ResponseStatusCode = responseStatusCode,
-                IsMatched = matchedMock != null,
+                IsMatched = isMatched,
                 Timestamp = DateTime.UtcNow,
                 ResponseTimeMs = responseTimeMs
             };

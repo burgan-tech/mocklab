@@ -215,4 +215,60 @@ public class MockAdminTests(MocklabWebAppFactory factory) : IClassFixture<Mockla
         Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
         Assert.Equal(0, rows);
     }
+
+
+    [Theory]
+    [InlineData(99)]
+    [InlineData(1000)]
+    public async Task Create_rejects_status_code_outside_http_range(int statusCode)
+    {
+        var response = await PostMockAsync(AdminApi.MockPayload("GET", $"/v7/status-{statusCode}", "{}", statusCode));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("StatusCode", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Create_rejects_regex_condition_that_does_not_compile()
+    {
+        var response = await PostMockAsync(AdminApi.MockPayload("GET", "/v7/regex", "{}", extra: new
+        {
+            responses = new object[] { AdminApi.Rule("header.X", "regex", "([a-z", 200, "{}") }
+        }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("regular expression", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Create_rejects_unknown_numeric_response_kind()
+    {
+        var payload = AdminApi.MockPayload("GET", "/v7/kind", "{}");
+        payload["responses"]!.AsArray().Add(new JsonObject { ["kind"] = 7, ["statusCode"] = 200, ["responseBody"] = "{}" });
+
+        var response = await PostMockAsync(payload);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_renumbers_steps_keeping_sent_order_for_equal_orders()
+    {
+        var id = await _client.CreateMockAsync("GET", "/v7/steps", "{}", extra: new
+        {
+            isSequential = true,
+            responses = new object[]
+            {
+                AdminApi.Step(5, 201, "{}"),
+                AdminApi.Step(5, 202, "{}"),
+                AdminApi.Step(2, 203, "{}")
+            }
+        });
+
+        var steps = (await _client.GetJsonAsync($"/_admin/mocks/{id}"))["responses"]!.AsArray()
+            .Where(r => r!["kind"]!.GetValue<string>() == "Step").ToList();
+
+        Assert.Equal([0, 1, 2], steps.Select(r => r!["order"]!.GetValue<int>()));
+        Assert.Equal([203, 201, 202], steps.Select(r => r!["statusCode"]!.GetValue<int>()));
+    }
 }

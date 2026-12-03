@@ -49,4 +49,17 @@ public class SequenceStateManagerTests
         Assert.Equal(0, sut.GetNextIndex(1, 0));
         Assert.Equal(0, sut.GetNextIndex(1, 0));
     }
+
+    [Fact]
+    public void Concurrent_calls_each_get_a_distinct_turn()
+    {
+        var sut = new SequenceStateManager();
+        const int steps = 4, rounds = 500;
+        var served = new int[steps];
+
+        Parallel.For(0, steps * rounds, _ => Interlocked.Increment(ref served[sut.GetNextIndex(1, steps)]));
+
+        // With a lost update some step is served more often than the others.
+        Assert.All(served, count => Assert.Equal(rounds, count));
+    }
 }

@@ -122,6 +122,10 @@ public class CollectionTransferService(
             return Skip($"Collection '{collectionName}' already exists");
         }
 
+        // One transaction for the whole document: a failure while saving mocks must not leave an empty collection
+        // behind, which seed imports would then skip forever because the name already exists.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+
         var collection = new MockCollection
         {
             Name = collectionName,
@@ -154,27 +158,39 @@ public class CollectionTransferService(
 
         var seen = new HashSet<(string Method, string Route)>();
         var mocks = new List<MockResponse>();
+        int skippedDuplicates = 0, skippedInvalid = 0;
         foreach (var mockEl in mocksData.EnumerateArray())
         {
-            var mock = ParseMock(mockEl, collection.Id, folderIds);
-            if (!seen.Add((mock.HttpMethod, mock.Route)))
+            var mock = ParseMock(mockEl, collection.Id, folderIds, out var validationError);
+            if (validationError != null)
+            {
+                _logger.LogWarning("Import ({Source}): mock {Method} '{Route}' skipped — {Error}",
+                    options.Source, mock.HttpMethod, mock.Route, validationError);
+                skippedInvalid++;
                 continue;
+            }
+            if (!seen.Add((mock.HttpMethod, mock.Route)))
+            {
+                skippedDuplicates++;
+                continue;
+            }
             mocks.Add(mock);
         }
 
         _dbContext.MockResponses.AddRange(mocks);
         await _dbContext.SaveChangesAsync();
+        await transaction.CommitAsync();
 
-        var skippedDuplicates = mocksData.GetArrayLength() - mocks.Count;
-        _logger.LogInformation("Import ({Source}): collection '{Name}' (Id={Id}) — {Count} mock(s), {Skipped} duplicate(s) skipped.",
-            options.Source, collection.Name, collection.Id, mocks.Count, skippedDuplicates);
+        _logger.LogInformation("Import ({Source}): collection '{Name}' (Id={Id}) — {Count} mock(s), {Skipped} duplicate(s) and {Invalid} invalid mock(s) skipped.",
+            options.Source, collection.Name, collection.Id, mocks.Count, skippedDuplicates, skippedInvalid);
 
-        return new CollectionImportResult(false, null, collection.Id, collection.Name, mocks.Count, skippedDuplicates);
+        return new CollectionImportResult(false, null, collection.Id, collection.Name, mocks.Count, skippedDuplicates, skippedInvalid);
     }
 
     private static CollectionImportResult Skip(string reason) => new(true, reason, null, null, 0, 0);
 
-    private static MockResponse ParseMock(JsonElement mockEl, int collectionId, IReadOnlyList<int> folderIds)
+    /// <summary>Parses one mock; <paramref name="validationError"/> is set when it must not be stored.</summary>
+    private static MockResponse ParseMock(JsonElement mockEl, int collectionId, IReadOnlyList<int> folderIds, out string? validationError)
     {
         var folderIndex = GetInt(mockEl, "folderIndex");
         var mock = new MockResponse
@@ -195,10 +211,11 @@ public class CollectionTransferService(
             ? ParseCurrentResponses(responsesEl)
             : ParseLegacyResponses(mockEl);
 
-        // Imported documents may be hand-written: make sure the invariant holds instead of rejecting the file.
+        // Imported documents may be hand-written: a missing default is added rather than rejected. Anything else the
+        // validator refuses is reported to the caller, because it returns before normalizing.
         if (mock.Responses.All(r => r.Kind != ResponseKind.Default))
             mock.Responses.Add(ResponseVariant.CreateDefault());
-        MockResponseValidator.ValidateAndNormalize(mock);
+        validationError = MockResponseValidator.ValidateAndNormalize(mock);
 
         return mock;
     }

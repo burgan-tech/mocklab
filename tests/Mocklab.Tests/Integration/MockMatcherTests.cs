@@ -83,4 +83,33 @@ public class MockMatcherTests(MocklabWebAppFactory factory) : IClassFixture<Mock
 
         Assert.Null(await FindAsync("POST", "/mm6/multi", body: "gamma"));
     }
+
+    [Fact]
+    public async Task Among_equal_candidates_the_oldest_mock_wins_in_every_tier()
+    {
+        var exactOld = await AddAsync("GET", "/mm7/same");
+        await AddAsync("GET", "/mm7/same");
+        var paramOld = await AddAsync("GET", "/mm7/p/{a}");
+        await AddAsync("GET", "/mm7/p/{b}");
+        var containsOld = await AddAsync("GET", "/mm7/c");
+        await AddAsync("GET", "/mm7/c/d");
+
+        Assert.Equal(exactOld, await FindAsync("GET", "/mm7/same"));
+        Assert.Equal(paramOld, await FindAsync("GET", "/mm7/p/1"));
+        Assert.Equal(containsOld, await FindAsync("GET", "/mm7/c/d/e"));
+    }
+
+    [Theory]
+    [InlineData("/mm8/exact", "/mm8/exact")]
+    [InlineData("/mm8/users/{id}", "/mm8/users/5")]
+    [InlineData("/mm8/base", "/mm8/base/deeper")]
+    public async Task The_matched_mock_carries_its_responses_in_every_tier(string route, string path)
+    {
+        await AddAsync("GET", route);
+
+        var responses = await factory.WithDbAsync(async db =>
+            (await new MockMatcher(db).FindAsync("GET", path, "", null))?.Responses.Count);
+
+        Assert.Equal(1, responses);
+    }
 }

@@ -198,4 +198,24 @@ public class RuleEvaluatorTests
     {
         Assert.Null(RuleEvaluator.GetRouteParameters(template, path));
     }
+
+
+    [Fact]
+    public void Numeric_operators_ignore_the_server_culture()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            // In tr-TR '.' is the group separator: a culture-sensitive parse would read 1.5 as 15.
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
+
+            var matched = _sut.Evaluate([Rule("body.amount", "lessThan", "2")], Request("POST"), "{\"amount\": 1.5}");
+
+            Assert.NotNull(matched);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
+    }
 }

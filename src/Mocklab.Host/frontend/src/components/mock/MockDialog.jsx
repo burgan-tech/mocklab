@@ -10,7 +10,7 @@ import { Divider } from 'primereact/divider';
 import { TabView, TabPanel } from 'primereact/tabview';
 import { JsonBodyEditor } from '../JsonBodyEditor';
 import { ResponseEditor } from './ResponseEditor';
-import { RESPONSE_KIND, httpMethodOptions, newResponse, toApiMock } from '../../utils/responseVariants';
+import { RESPONSE_KIND, httpMethodOptions, newResponse, toApiMock, buildConditionField } from '../../utils/responseVariants';
 
 /**
  * Create / edit dialog for a mock. Owns a draft copy of `initialMock` (UI shape) while open and hands the API
@@ -48,6 +48,15 @@ export function MockDialog({ visible, initialMock, isEditMode, collections, onHi
   const save = () => {
     if (!draft.route?.trim()) {
       toastRef?.current?.show({ severity: 'warn', summary: 'Warning', detail: 'Please enter a route', life: 3000 });
+      return;
+    }
+    const incomplete = draft.conditionals.findIndex((r) => !buildConditionField(r.fieldScope, r.customField));
+    if (incomplete >= 0) {
+      setActiveTab(1);
+      toastRef?.current?.show({
+        severity: 'warn', summary: 'Warning', life: 4000,
+        detail: `Conditional response ${incomplete + 1} needs a field to compare`
+      });
       return;
     }
     onSave(toApiMock(draft));

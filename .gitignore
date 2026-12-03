@@ -65,3 +65,5 @@ docker-compose.override.yml
 
 # AI Docs
 ai-docs/
+# Local editor workspaces
+*.code-workspace

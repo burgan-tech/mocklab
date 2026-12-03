@@ -54,11 +54,11 @@ public class MockAdminController(
     {
         var m = NormalizeMethod(method);
         var r = NormalizeRoute(route);
-        var query = _dbContext.MockResponses.Where(x => x.CollectionId == collectionId);
+        // Stored values are already normalized (MockResponseValidator and the importers), so this compares in SQL.
+        var query = _dbContext.MockResponses.Where(x => x.CollectionId == collectionId && x.HttpMethod == m && x.Route == r);
         if (excludeId.HasValue)
             query = query.Where(x => x.Id != excludeId.Value);
-        var candidates = await query.Select(x => new { x.HttpMethod, x.Route }).ToListAsync();
-        return candidates.Any(x => NormalizeMethod(x.HttpMethod) == m && NormalizeRoute(x.Route) == r);
+        return await query.AnyAsync();
     }
 
     /// <summary>Returns a BadRequest result when the folder/collection pair is inconsistent, otherwise null.</summary>

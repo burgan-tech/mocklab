@@ -59,14 +59,9 @@ public class MockImportService(
 
         var method = (parsed.Method ?? HttpConstants.MethodGet).Trim().ToUpperInvariant();
         var route = (uri.AbsolutePath ?? "/").Trim();
-        // Normalisation happens in memory: Trim/ToUpperInvariant are not translatable to SQL.
-        var uncollected = await _dbContext.MockResponses
-            .Where(m => m.CollectionId == null)
-            .Select(m => new { m.HttpMethod, m.Route })
-            .ToListAsync();
-        var exists = uncollected.Any(m =>
-            (m.HttpMethod ?? "").Trim().ToUpperInvariant() == method &&
-            (m.Route ?? "").Trim() == route);
+        // Stored values are already normalized, so this compares in SQL.
+        var exists = await _dbContext.MockResponses
+            .AnyAsync(m => m.CollectionId == null && m.HttpMethod == method && m.Route == route);
         if (exists)
             return ImportResult.Fail("A mock with the same HTTP method and route already exists (no collection).");
 
@@ -139,9 +134,7 @@ public class MockImportService(
             .Where(m => m.CollectionId == null)
             .Select(m => new { m.HttpMethod, m.Route })
             .ToListAsync();
-        var existingKeys = existingRows
-            .Select(x => ((x.HttpMethod ?? "").Trim().ToUpperInvariant(), (x.Route ?? "").Trim()))
-            .ToHashSet();
+        var existingKeys = existingRows.Select(x => (x.HttpMethod, x.Route)).ToHashSet();
         var seen = new HashSet<(string Method, string Route)>();
         var toAdd = new List<MockResponse>();
         foreach (var mock in mocks)

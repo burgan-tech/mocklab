@@ -12,7 +12,11 @@ public interface ICollectionTransferService
     /// <summary>Builds the export document for a collection, or null when the collection does not exist.</summary>
     Task<object?> ExportAsync(int collectionId);
 
-    /// <summary>Imports a collection document. Never throws for malformed documents; see <see cref="CollectionImportResult.Skipped"/>.</summary>
+    /// <summary>
+    /// Imports a collection document in one transaction: either the collection, its folders and its valid mocks are
+    /// all stored, or nothing is. Malformed documents do not throw (see <see cref="CollectionImportResult.Skipped"/>);
+    /// individual mocks that fail validation are left out and counted in <see cref="CollectionImportResult.SkippedInvalid"/>.
+    /// </summary>
     Task<CollectionImportResult> ImportAsync(JsonElement root, CollectionImportOptions options);
 }
 
@@ -33,4 +37,5 @@ public record CollectionImportResult(
     int? CollectionId,
     string? CollectionName,
     int ImportedCount,
-    int SkippedDuplicates);
+    int SkippedDuplicates,
+    int SkippedInvalid = 0);
