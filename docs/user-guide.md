@@ -45,9 +45,9 @@ Each mock includes a context menu for common operations such as editing, togglin
 
 ![Mock context menu](imgs/context_menu.png)
 
-### Conditional Rules
+### Conditional Responses
 
-Rules let one endpoint behave differently depending on the incoming request. This is useful for authorization scenarios, validation errors, feature flags, tenant-specific behavior, or request-shape-based responses.
+Every mock has a default response. Conditional responses let the same endpoint answer differently depending on the incoming request; they are evaluated top to bottom, the first match wins, and the default response acts as the "else" branch. Each response has its own status, body, headers and delay. This is useful for authorization scenarios, validation errors, feature flags, tenant-specific behavior, or request-shape-based responses.
 
 Typical examples:
 
@@ -59,7 +59,7 @@ Typical examples:
 
 ### Sequential Responses
 
-Sequential mode makes the same endpoint respond differently on each request in order. This is ideal for retry testing, progress-state simulations, rate-limiting scenarios, and step-based workflows.
+Sequential mode makes the same endpoint respond differently on each request in order, wrapping around after the last step. Conditional responses are skipped while sequential mode is on, and the default response is served when no steps are defined. This is ideal for retry testing, progress-state simulations, rate-limiting scenarios, and step-based workflows.
 
 Examples include:
 
@@ -107,15 +107,15 @@ Request logs are especially useful when:
 
 ## Dynamic Templates and Helpers
 
-Mocklab supports dynamic templating in response bodies and in rule-based responses. This makes it possible to return realistic payloads, echo request data, generate randomized fields, and build more lifelike demo or test scenarios without writing custom code.
+Mocklab supports dynamic templating in the body and header values of every response (default, conditional, sequence step). This makes it possible to return realistic payloads, echo request data, generate randomized fields, and build more lifelike demo or test scenarios without writing custom code.
 
 ### Where Templates Can Be Used
 
 Templates are especially useful in these areas:
 
-- default mock response bodies
-- rule-based response bodies
-- rule-specific response values when a matching rule is returned
+- default response bodies and header values
+- conditional response bodies and header values
+- sequence step bodies and header values
 - collection-based datasets used by templates through data buckets
 
 ### Template Syntax
@@ -402,9 +402,9 @@ The example below combines request values, helpers, and pre-generated content in
 }
 ```
 
-### Rule Response Example
+### Conditional Response Example
 
-Rules can use the same template capabilities to produce more contextual responses. For example, a rule that matches premium traffic could return:
+Conditional responses use the same template capabilities. For example, a response that matches premium traffic could return:
 
 ```json
 {
@@ -415,7 +415,7 @@ Rules can use the same template capabilities to produce more contextual response
 }
 ```
 
-This allows a single route to return different dynamic payloads depending on which rule is matched.
+This allows a single route to return different dynamic payloads depending on which response is selected.
 
 ## Common Use Cases
 

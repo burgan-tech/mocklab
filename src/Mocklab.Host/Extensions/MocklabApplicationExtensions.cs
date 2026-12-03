@@ -4,9 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Mocklab.Host.Constants;
 using Mocklab.Host.Data;
-using Mocklab.Host.Models;
 using Mocklab.Host.Services;
 
 namespace Mocklab.Host.Extensions;
@@ -33,16 +31,19 @@ public static class MocklabApplicationExtensions
         {
             try
             {
-                // Ensure database and schema are created
-                dbContext.Database.Migrate();
-                
-                // For SQL Server and PostgreSQL, ensure schema exists
-                if (options.UseHostDatabase && 
-                    (options.DatabaseProvider.ToLowerInvariant() == "sqlserver" || 
+                // For SQL Server and PostgreSQL, ensure the target schema exists BEFORE migrating.
+                // The migrations history table lives in this schema, so it must exist first —
+                // otherwise an unqualified CREATE falls back to search_path and can fail with
+                // "3F000: no schema has been selected to create in".
+                if (options.UseHostDatabase &&
+                    (options.DatabaseProvider.ToLowerInvariant() == "sqlserver" ||
                      options.DatabaseProvider.ToLowerInvariant() == "postgresql"))
                 {
                     EnsureSchemaExists(dbContext, options.SchemaName);
                 }
+
+                // Ensure database and schema objects are created
+                dbContext.Database.Migrate();
             }
             catch (Exception ex)
             {
@@ -55,7 +56,7 @@ public static class MocklabApplicationExtensions
         // Seed sample data if requested and database is empty
         if (options.SeedSampleData && !dbContext.MockResponses.Any())
         {
-            SeedSampleData(dbContext);
+            SeedSampleDataAsync(app.ApplicationServices).GetAwaiter().GetResult();
         }
 
         // Seed from directory if configured
@@ -111,8 +112,9 @@ public static class MocklabApplicationExtensions
                 using var doc = JsonDocument.Parse(json);
 
                 await using var scope = services.CreateAsyncScope();
-                var importer = scope.ServiceProvider.GetRequiredService<IJsonSeedImporter>();
-                var result = await importer.ImportAsync(doc.RootElement, file);
+                var importer = scope.ServiceProvider.GetRequiredService<ICollectionTransferService>();
+                var result = await importer.ImportAsync(doc.RootElement,
+                    new CollectionImportOptions { SkipIfCollectionExists = true, Source = file });
 
                 if (result.Skipped)
                 {
@@ -187,63 +189,33 @@ public static class MocklabApplicationExtensions
     }
 
     /// <summary>
-    /// Seeds sample mock data for testing and demonstration
+    /// Seeds the embedded Seed/sample-collection.json through the regular collection importer, so sample data
+    /// follows the same format and rules as any other import.
     /// </summary>
-    private static void SeedSampleData(MocklabDbContext dbContext)
+    private static async Task SeedSampleDataAsync(IServiceProvider services)
     {
-        var sampleMocks = new[]
+        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(MocklabApplicationExtensions));
+        var assembly = typeof(MocklabApplicationExtensions).Assembly;
+        var resourceName = assembly.GetManifestResourceNames()
+            .FirstOrDefault(n => n.EndsWith("sample-collection.json", StringComparison.OrdinalIgnoreCase));
+        if (resourceName == null)
         {
-            new MockResponse
-            {
-                HttpMethod = HttpConstants.MethodGet,
-                Route = "/api/users",
-                StatusCode = 200,
-                ResponseBody = @"{""users"": [{""id"": 1, ""name"": ""John Doe""}, {""id"": 2, ""name"": ""Jane Smith""}]}",
-                ContentType = "application/json",
-                Description = "User list",
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow
-            },
-            new MockResponse
-            {
-                HttpMethod = HttpConstants.MethodGet,
-                Route = "/api/users/{id}",
-                StatusCode = 200,
-                ResponseBody = @"{""id"": 1, ""name"": ""John Doe"", ""email"": ""john@example.com""}",
-                ContentType = "application/json",
-                Description = "Single user details",
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow
-            },
-            new MockResponse
-            {
-                HttpMethod = HttpConstants.MethodPost,
-                Route = "/api/users",
-                StatusCode = 201,
-                ResponseBody = @"{""id"": 3, ""name"": ""New User"", ""message"": ""User created successfully""}",
-                ContentType = "application/json",
-                Description = "Create new user",
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow
-            },
-            new MockResponse
-            {
-                HttpMethod = HttpConstants.MethodGet,
-                Route = "/api/products",
-                QueryString = "?category=electronics",
-                StatusCode = 200,
-                ResponseBody = @"{""products"": [{""id"": 1, ""name"": ""Laptop"", ""category"": ""electronics""}]}",
-                ContentType = "application/json",
-                Description = "Product list by category",
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow
-            }
-        };
+            logger.LogWarning("Mocklab: embedded sample collection not found — SeedSampleData skipped.");
+            return;
+        }
 
-        dbContext.MockResponses.AddRange(sampleMocks);
-        dbContext.SaveChanges();
-        
-        Console.WriteLine($"Mocklab: Seeded {sampleMocks.Length} sample mock responses.");
+        await using var stream = assembly.GetManifestResourceStream(resourceName)!;
+        using var doc = await JsonDocument.ParseAsync(stream);
+
+        await using var scope = services.CreateAsyncScope();
+        var importer = scope.ServiceProvider.GetRequiredService<ICollectionTransferService>();
+        var result = await importer.ImportAsync(doc.RootElement,
+            new CollectionImportOptions { SkipIfCollectionExists = true, Source = "embedded sample" });
+
+        if (result.Skipped)
+            logger.LogInformation("Mocklab: sample collection not seeded — {Reason}.", result.SkipReason);
+        else
+            logger.LogInformation("Mocklab: seeded sample collection '{Name}' with {Count} mock(s).", result.CollectionName, result.ImportedCount);
     }
 
     /// <summary>

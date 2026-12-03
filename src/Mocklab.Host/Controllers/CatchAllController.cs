@@ -18,15 +18,15 @@ public class CatchAllController(
     MocklabDbContext dbContext,
     IOptions<MocklabOptions> options,
     ITemplateProcessor templateProcessor,
-    IRuleEvaluator ruleEvaluator,
-    ISequenceStateManager sequenceStateManager) : ControllerBase
+    IMockMatcher mockMatcher,
+    IResponseResolver responseResolver) : ControllerBase
 {
     private readonly ILogger<CatchAllController> _logger = logger;
     private readonly MocklabDbContext _dbContext = dbContext;
     private readonly MocklabOptions _options = options.Value;
     private readonly ITemplateProcessor _templateProcessor = templateProcessor;
-    private readonly IRuleEvaluator _ruleEvaluator = ruleEvaluator;
-    private readonly ISequenceStateManager _sequenceStateManager = sequenceStateManager;
+    private readonly IMockMatcher _mockMatcher = mockMatcher;
+    private readonly IResponseResolver _responseResolver = responseResolver;
 
     // Catches all routes except _admin - regardless of HTTP method
     [Route("{**catchAll}")]
@@ -78,41 +78,26 @@ public class CatchAllController(
         // Start timing the request
         var stopwatch = Stopwatch.StartNew();
 
-        // Find matching mock response from database (with Rules and SequenceItems)
-        var mockResponse = await FindMatchingMockResponse(requestMethod, requestPath, queryString, requestBody);
-
-        // Load response headers for rules (KeyValueEntry) so matched rule can apply them
-        if (mockResponse?.Rules.Count > 0)
-        {
-            var ruleIds = mockResponse.Rules.Select(r => r.Id).ToList();
-            var headerEntries = await _dbContext.KeyValueEntries
-                .Where(k => k.OwnerType == "MockResponseRule" && ruleIds.Contains(k.OwnerId))
-                .ToListAsync();
-            var headersByRuleId = headerEntries
-                .GroupBy(k => k.OwnerId)
-                .ToDictionary(g => g.Key, g => g.Select(e => new ResponseHeaderItem { Key = e.Key, Value = e.Value }).ToList());
-            foreach (var rule in mockResponse.Rules)
-            {
-                rule.ResponseHeaders = headersByRuleId.TryGetValue(rule.Id, out var list) ? list : new List<ResponseHeaderItem>();
-            }
-        }
+        // Find matching mock response from database (with its responses)
+        var mockResponse = await _mockMatcher.FindAsync(requestMethod, requestPath, queryString, requestBody);
 
         IActionResult result;
         int responseStatusCode;
 
-        if (mockResponse != null)
+        var selected = mockResponse == null
+            ? null
+            : _responseResolver.Resolve(mockResponse, Request, requestBody, requestPath);
+
+        if (mockResponse != null && selected != null)
         {
             _logger.LogInformation(
-                "Mock response found: Id={Id}, Description={Description}",
-                mockResponse.Id,
-                mockResponse.Description
-            );
+                "Mock response found: Id={Id}, Description={Description}, Response={Kind}/{ResponseId}",
+                mockResponse.Id, mockResponse.Description, selected.Kind, selected.Id);
 
             // Build template context once (route params, request body, data buckets) for body and header value processing
-            var routeParams = RuleEvaluator.GetRouteParameters(mockResponse.Route, requestPath);
             var templateContext = new TemplateRequestContext
             {
-                RouteParams = routeParams,
+                RouteParams = RuleEvaluator.GetRouteParameters(mockResponse.Route, requestPath),
                 RequestBody = requestBody
             };
             if (mockResponse.CollectionId.HasValue)
@@ -130,75 +115,31 @@ public class CatchAllController(
                 templateContext.Buckets = buckets;
             }
 
-            // Determine response values — defaults from mock
-            var responseBody = mockResponse.ResponseBody;
-            var contentType = mockResponse.ContentType;
-            var statusCode = mockResponse.StatusCode;
-            var delayMs = mockResponse.DelayMs;
-
-            // Step 1: Check for sequential mode
-            if (mockResponse.IsSequential && mockResponse.SequenceItems.Count > 0)
+            // Step 1: Response headers (values are templates too)
+            foreach (var header in selected.Headers)
             {
-                var orderedItems = mockResponse.SequenceItems.OrderBy(s => s.Order).ToList();
-                var index = _sequenceStateManager.GetNextIndex(mockResponse.Id, orderedItems.Count);
-                var sequenceItem = orderedItems[index];
-
-                _logger.LogInformation(
-                    "Sequential response: Mock Id={MockId}, Step {Index}/{Total}",
-                    mockResponse.Id, index + 1, orderedItems.Count);
-
-                statusCode = sequenceItem.StatusCode;
-                responseBody = sequenceItem.ResponseBody;
-                contentType = sequenceItem.ContentType;
-                // Sequence item delay overrides mock-level delay
-                if (sequenceItem.DelayMs.HasValue)
-                    delayMs = sequenceItem.DelayMs;
-            }
-            // Step 2: Check for matching rules (only if NOT sequential)
-            else if (mockResponse.Rules.Count > 0)
-            {
-                var matchedRule = _ruleEvaluator.Evaluate(mockResponse.Rules, Request, requestBody, mockResponse.Route, requestPath);
-                if (matchedRule != null)
-                {
-                    _logger.LogInformation(
-                        "Rule matched: Id={RuleId} for Mock Id={MockId}",
-                        matchedRule.Id, mockResponse.Id);
-
-                    statusCode = matchedRule.StatusCode;
-                    responseBody = matchedRule.ResponseBody;
-                    contentType = matchedRule.ContentType;
-                    if (matchedRule.ResponseHeaders != null && matchedRule.ResponseHeaders.Count > 0)
-                    {
-                        foreach (var h in matchedRule.ResponseHeaders)
-                        {
-                            if (!string.IsNullOrWhiteSpace(h.Key))
-                            {
-                                var processedValue = _templateProcessor.ProcessTemplate(h.Value ?? string.Empty, Request, templateContext);
-                                Response.Headers.Append(h.Key, processedValue);
-                            }
-                        }
-                    }
-                }
+                if (string.IsNullOrWhiteSpace(header.Key)) continue;
+                var processedValue = _templateProcessor.ProcessTemplate(header.Value ?? string.Empty, Request, templateContext);
+                Response.Headers.Append(header.Key, processedValue);
             }
 
-            // Step 3: Apply response delay
-            if (delayMs.HasValue && delayMs.Value > 0)
+            // Step 2: Delay
+            if (selected.DelayMs is > 0)
             {
-                _logger.LogInformation("Applying delay: {DelayMs}ms for Mock Id={Id}", delayMs.Value, mockResponse.Id);
-                await Task.Delay(delayMs.Value);
+                _logger.LogInformation("Applying delay: {DelayMs}ms for Mock Id={Id}", selected.DelayMs.Value, mockResponse.Id);
+                await Task.Delay(selected.DelayMs.Value);
             }
 
-            // Step 4: Process template variables in response body
-            var processedBody = _templateProcessor.ProcessTemplate(responseBody, Request, templateContext);
+            // Step 3: Body template
+            var processedBody = _templateProcessor.ProcessTemplate(selected.ResponseBody, Request, templateContext);
 
-            // Step 5: Return response using ContentResult to avoid deserialize/re-serialize issues
-            // Previously JsonSerializer.Deserialize<object> caused 204 No Content bug
-            responseStatusCode = statusCode;
+            // Step 4: Return as ContentResult to avoid deserialize/re-serialize issues (JsonSerializer caused a 204 bug before)
+            responseStatusCode = selected.StatusCode;
             result = new ContentResult
             {
-                StatusCode = statusCode,
+                StatusCode = selected.StatusCode,
                 Content = processedBody,
-                ContentType = contentType
+                ContentType = selected.ContentType
             };
         }
         else
@@ -263,62 +204,5 @@ public class CatchAllController(
     {
         var dict = headers.ToDictionary(h => h.Key, h => h.Value.ToString());
         return JsonSerializer.Serialize(dict);
-    }
-
-    private async Task<Models.MockResponse?> FindMatchingMockResponse(
-        string method,
-        string path,
-        string queryString,
-        string? requestBody)
-    {
-        var query = BuildMockQuery(method, queryString);
-        var candidates = await query.ToListAsync();
-
-        // Helper: prefer candidates with matching body over those without
-        Models.MockResponse? SelectBestMatch(IEnumerable<Models.MockResponse> matches)
-        {
-            var list = matches.ToList();
-            if (list.Count <= 1) return list.FirstOrDefault();
-
-            var withBody = list.FirstOrDefault(m =>
-                !string.IsNullOrEmpty(m.RequestBody) && !string.IsNullOrEmpty(requestBody) &&
-                requestBody.Contains(m.RequestBody, StringComparison.OrdinalIgnoreCase));
-            return withBody ?? list.FirstOrDefault(m => string.IsNullOrEmpty(m.RequestBody));
-        }
-
-        // 1) Exact route match (prefer body-matching mock)
-        var exactMatches = candidates.Where(m => m.Route == path).ToList();
-        if (exactMatches.Count > 0)
-            return SelectBestMatch(exactMatches);
-
-        // 2) Parametric match: /api/users/{id} matches /api/users/123
-        var parametricMatches = candidates
-            .Where(m => m.Route.Contains('{', StringComparison.Ordinal) &&
-                        RuleEvaluator.GetRouteParameters(m.Route, path) != null)
-            .ToList();
-        if (parametricMatches.Count > 0)
-            return SelectBestMatch(parametricMatches);
-
-        // 3) Fallback: path contains route
-        var fallbackMatches = candidates
-            .Where(m => !string.IsNullOrEmpty(m.Route) && path.Contains(m.Route, StringComparison.Ordinal))
-            .ToList();
-        return SelectBestMatch(fallbackMatches);
-    }
-
-    private IQueryable<Models.MockResponse> BuildMockQuery(string method, string? queryString)
-    {
-        var query = _dbContext.MockResponses
-            .AsQueryable()
-            .Include(m => m.Rules)
-            .Include(m => m.SequenceItems)
-            .Where(m => m.IsActive && m.HttpMethod == method);
-
-        if (!string.IsNullOrEmpty(queryString))
-        {
-            query = query.Where(m => string.IsNullOrEmpty(m.QueryString) || m.QueryString == queryString);
-        }
-
-        return query;
     }
 }

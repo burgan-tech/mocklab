@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mocklab.Migrations.PostgreSql.Migrations
 {
     [DbContext(typeof(MocklabDbContext))]
-    [Migration("20260223210847_InitialCreate")]
+    [Migration("20261102184512_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -59,37 +59,6 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                         .HasDatabaseName("IX_DataBuckets_CollectionId_Name");
 
                     b.ToTable("DataBuckets", "mocklab");
-                });
-
-            modelBuilder.Entity("Mocklab.Host.Models.KeyValueEntry", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("Key")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("OwnerId")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("OwnerType")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("Value")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OwnerType", "OwnerId")
-                        .HasDatabaseName("IX_KeyValueEntries_OwnerType_OwnerId");
-
-                    b.ToTable("KeyValueEntries", "mocklab");
                 });
 
             modelBuilder.Entity("Mocklab.Host.Models.MockCollection", b =>
@@ -172,15 +141,8 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                     b.Property<int?>("CollectionId")
                         .HasColumnType("integer");
 
-                    b.Property<string>("ContentType")
-                        .IsRequired()
-                        .HasColumnType("text");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<int?>("DelayMs")
-                        .HasColumnType("integer");
 
                     b.Property<string>("Description")
                         .HasColumnType("text");
@@ -204,16 +166,9 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                     b.Property<string>("RequestBody")
                         .HasColumnType("text");
 
-                    b.Property<string>("ResponseBody")
-                        .IsRequired()
-                        .HasColumnType("text");
-
                     b.Property<string>("Route")
                         .IsRequired()
                         .HasColumnType("text");
-
-                    b.Property<int>("StatusCode")
-                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -228,86 +183,6 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                         .HasDatabaseName("IX_MockResponses_HttpMethod_Route_IsActive");
 
                     b.ToTable("MockResponses", "mocklab");
-                });
-
-            modelBuilder.Entity("Mocklab.Host.Models.MockResponseRule", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("ConditionField")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("ConditionOperator")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("ConditionValue")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ContentType")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("MockResponseId")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("Priority")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("ResponseBody")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("StatusCode")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MockResponseId", "Priority")
-                        .HasDatabaseName("IX_MockResponseRules_MockResponseId_Priority");
-
-                    b.ToTable("MockResponseRules", "mocklab");
-                });
-
-            modelBuilder.Entity("Mocklab.Host.Models.MockResponseSequenceItem", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("ContentType")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int?>("DelayMs")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("MockResponseId")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("Order")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("ResponseBody")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<int>("StatusCode")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MockResponseId", "Order")
-                        .HasDatabaseName("IX_MockResponseSequenceItems_MockResponseId_Order");
-
-                    b.ToTable("MockResponseSequenceItems", "mocklab");
                 });
 
             modelBuilder.Entity("Mocklab.Host.Models.RequestLog", b =>
@@ -364,6 +239,59 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                     b.ToTable("RequestLogs", "mocklab");
                 });
 
+            modelBuilder.Entity("Mocklab.Host.Models.ResponseVariant", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ConditionField")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ConditionOperator")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ConditionValue")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("DelayMs")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Headers")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("Headers");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MockResponseId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ResponseBody")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MockResponseId", "Kind", "Order")
+                        .HasDatabaseName("IX_ResponseVariants_MockResponseId_Kind_Order");
+
+                    b.ToTable("ResponseVariants", "mocklab");
+                });
+
             modelBuilder.Entity("Mocklab.Host.Models.DataBucket", b =>
                 {
                     b.HasOne("Mocklab.Host.Models.MockCollection", "Collection")
@@ -406,21 +334,10 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
-            modelBuilder.Entity("Mocklab.Host.Models.MockResponseRule", b =>
+            modelBuilder.Entity("Mocklab.Host.Models.ResponseVariant", b =>
                 {
                     b.HasOne("Mocklab.Host.Models.MockResponse", "MockResponse")
-                        .WithMany("Rules")
-                        .HasForeignKey("MockResponseId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("MockResponse");
-                });
-
-            modelBuilder.Entity("Mocklab.Host.Models.MockResponseSequenceItem", b =>
-                {
-                    b.HasOne("Mocklab.Host.Models.MockResponse", "MockResponse")
-                        .WithMany("SequenceItems")
+                        .WithMany("Responses")
                         .HasForeignKey("MockResponseId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -446,9 +363,7 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
 
             modelBuilder.Entity("Mocklab.Host.Models.MockResponse", b =>
                 {
-                    b.Navigation("Rules");
-
-                    b.Navigation("SequenceItems");
+                    b.Navigation("Responses");
                 });
 #pragma warning restore 612, 618
         }

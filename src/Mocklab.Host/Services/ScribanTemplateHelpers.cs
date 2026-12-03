@@ -33,8 +33,8 @@ public static class ScribanTemplateHelpers
 
     public static string Guid() => System.Guid.NewGuid().ToString();
 
-    public static int RandomInt() => Random.Shared.Next(1, 1000000);
-    public static int RandomInt(int min, int max) => Random.Shared.Next(min, max + 1);
+    /// <summary>Random integer in [min, max] (both inclusive). Without arguments: 1..999999.</summary>
+    public static int RandomInt(int min = 1, int max = 999999) => Random.Shared.Next(min, max + 1);
     public static double RandomFloat() => Random.Shared.NextDouble() * 1000;
     public static double RandomDouble(double min, double max)
     {
@@ -72,9 +72,7 @@ public static class ScribanTemplateHelpers
         return sb.ToString();
     }
     /// <summary>Overload for Scriban: random_string(length) with no custom chars.</summary>
-    public static string RandomStringLengthOnly(int length) => RandomString(length, null);
     /// <summary>Overload for Scriban: random_string(length, chars).</summary>
-    public static string RandomStringWithChars(int length, string chars) => RandomString(length, chars);
 
     public static long Timestamp() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public static string IsoTimestamp() => DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
@@ -464,9 +462,9 @@ public static class ScribanTemplateHelpers
     /// <summary>
     /// Returns current UTC date-time as a formatted string.
     /// <paramref name="format"/> defaults to ISO 8601 when omitted.
-    /// Example: {{ now "yyyy-MM-dd" }}
+    /// Example: {{ now_fmt "yyyy-MM-dd" }}
     /// </summary>
-    public static string NowFormatted(string? format = null) =>
+    public static string NowFmt(string? format = null) =>
         DateTime.UtcNow.ToString(format ?? "O", CultureInfo.InvariantCulture);
 
     private static DateTime ShiftDateTime(DateTime dt, double amount, string unit) =>

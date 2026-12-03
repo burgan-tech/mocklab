@@ -59,8 +59,12 @@ public class MockImportService(
 
         var method = (parsed.Method ?? HttpConstants.MethodGet).Trim().ToUpperInvariant();
         var route = (uri.AbsolutePath ?? "/").Trim();
-        var exists = await _dbContext.MockResponses.AnyAsync(m =>
-            m.CollectionId == null &&
+        // Normalisation happens in memory: Trim/ToUpperInvariant are not translatable to SQL.
+        var uncollected = await _dbContext.MockResponses
+            .Where(m => m.CollectionId == null)
+            .Select(m => new { m.HttpMethod, m.Route })
+            .ToListAsync();
+        var exists = uncollected.Any(m =>
             (m.HttpMethod ?? "").Trim().ToUpperInvariant() == method &&
             (m.Route ?? "").Trim() == route);
         if (exists)
@@ -72,12 +76,10 @@ public class MockImportService(
             Route = route,
             QueryString = string.IsNullOrEmpty(uri.Query) ? null : uri.Query,
             RequestBody = parsed.Body,
-            StatusCode = (int)response.StatusCode,
-            ResponseBody = responseBody,
-            ContentType = responseContentType,
             Description = $"Imported from cURL: {parsed.Method} {uri.Host}{uri.AbsolutePath}",
             IsActive = true,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            Responses = { ResponseVariant.CreateDefault((int)response.StatusCode, responseBody, responseContentType) }
         };
 
         _dbContext.MockResponses.Add(mock);
@@ -85,7 +87,7 @@ public class MockImportService(
 
         _logger.LogInformation(
             "Mock imported from cURL: Id={Id}, Method={Method}, Route={Route}, StatusCode={StatusCode}",
-            mock.Id, mock.HttpMethod, mock.Route, mock.StatusCode);
+            mock.Id, mock.HttpMethod, mock.Route, (int)response.StatusCode);
 
         return ImportResult.SingleMock(mock);
     }
@@ -198,12 +200,10 @@ public class MockImportService(
         {
             HttpMethod = method.ToUpperInvariant(),
             Route = route,
-            StatusCode = statusCode,
-            ResponseBody = responseBody,
-            ContentType = contentType,
             Description = description,
             IsActive = true,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            Responses = { ResponseVariant.CreateDefault(statusCode, responseBody, contentType) }
         };
     }
 

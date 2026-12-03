@@ -5,8 +5,8 @@ using Mocklab.Host.Models;
 namespace Mocklab.Host.Services;
 
 /// <summary>
-/// Evaluates conditional response rules against incoming HTTP requests.
-/// Rules are evaluated in priority order (ascending). The first matching rule wins.
+/// Evaluates conditional responses against incoming HTTP requests.
+/// Candidates are evaluated in Order (ascending). The first matching response wins.
 /// </summary>
 public class RuleEvaluator : IRuleEvaluator
 {
@@ -17,24 +17,26 @@ public class RuleEvaluator : IRuleEvaluator
         _logger = logger;
     }
 
-    public MockResponseRule? Evaluate(IEnumerable<MockResponseRule> rules, HttpRequest request, string? requestBody, string? matchedRouteTemplate = null, string? requestPath = null)
+    public ResponseVariant? Evaluate(IEnumerable<ResponseVariant> conditionals, HttpRequest request, string? requestBody, string? matchedRouteTemplate = null, string? requestPath = null)
     {
-        var orderedRules = rules.OrderBy(r => r.Priority);
+        var ordered = conditionals
+            .Where(r => r.Kind == ResponseKind.Conditional)
+            .OrderBy(r => r.Order);
         var routeParams = ExtractRouteParameters(matchedRouteTemplate, requestPath);
 
-        foreach (var rule in orderedRules)
+        foreach (var rule in ordered)
         {
-            // No condition defined → catch-all / default rule (matches every request)
             if (string.IsNullOrEmpty(rule.ConditionField))
             {
-                _logger.LogInformation("Rule matched (no condition / default): Id={RuleId}", rule.Id);
-                return rule;
+                // Validation prevents this; a condition-less conditional can never match.
+                _logger.LogWarning("Conditional response Id={RuleId} has no conditionField and is skipped", rule.Id);
+                continue;
             }
 
             try
             {
                 var fieldValue = ExtractFieldValue(rule.ConditionField, request, requestBody, routeParams);
-                var matches = EvaluateCondition(fieldValue, rule.ConditionOperator, rule.ConditionValue);
+                var matches = EvaluateCondition(fieldValue, rule.ConditionOperator ?? "equals", rule.ConditionValue);
 
                 if (matches)
                 {
@@ -159,9 +161,11 @@ public class RuleEvaluator : IRuleEvaluator
         if (paramNames.Count == 0)
             return null;
 
-        // Build regex: escape literal parts and replace \{param\} with (?<param>[^/]+)
+        // Build regex: escape literal parts and replace the escaped placeholder with (?<param>[^/]+).
+        // Regex.Escape escapes '{' but NOT '}', so the escaped template reads "\{id}" — match the
+        // closing brace with an optional backslash to stay correct if that ever changes.
         var pattern = Regex.Escape(routeTemplate);
-        pattern = Regex.Replace(pattern, @"\\\{(\w+)\\\}", "(?<$1>[^/]+)");
+        pattern = Regex.Replace(pattern, @"\\\{(\w+)\\?\}", "(?<$1>[^/]+)");
         pattern = "^" + pattern + "$";
 
         var routeRegex = new Regex(pattern, RegexOptions.Compiled);

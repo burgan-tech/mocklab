@@ -76,7 +76,13 @@ public static class MocklabServiceExtensions
                     case "postgresql":
                     case "postgres":
                         dbOptions.UseNpgsql(connectionString,
-                            x => x.MigrationsAssembly("Mocklab.Migrations.PostgreSql"));
+                            x =>
+                            {
+                                x.MigrationsAssembly("Mocklab.Migrations.PostgreSql");
+                                // Keep the migrations history table in the same schema as our
+                                // tables, so an unqualified CREATE never depends on search_path.
+                                x.MigrationsHistoryTable("__EFMigrationsHistory", options.SchemaName);
+                            });
                         break;
                     case "sqlserver":
                     default:
@@ -98,10 +104,12 @@ public static class MocklabServiceExtensions
         // Register business services
         services.AddHttpClient();
         services.AddScoped<IMockImportService, MockImportService>();
-        services.AddScoped<IJsonSeedImporter, JsonSeedImporter>();
+        services.AddScoped<ICollectionTransferService, CollectionTransferService>();
         services.AddSingleton<ITemplateProcessor, ScribanTemplateProcessor>();
         services.AddSingleton<IRuleEvaluator, RuleEvaluator>();
         services.AddSingleton<ISequenceStateManager, SequenceStateManager>();
+        services.AddSingleton<IResponseResolver, ResponseResolver>();
+        services.AddScoped<IMockMatcher, MockMatcher>();
 
         // Register Mocklab controllers explicitly (avoids full assembly scanning)
         services.AddControllers(mvcOptions =>

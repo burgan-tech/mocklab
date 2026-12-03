@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  test: {
+    include: ['src/**/*.test.{js,jsx}'],
+    environment: 'node',
+  },
   base: '/_admin/',  // Important: Set base path for embedded mode
   build: {
     outDir: '../wwwroot/_mocklab',  // Build to wwwroot for embedding

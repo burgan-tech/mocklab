@@ -3,10 +3,11 @@ using System.Security.Cryptography;
 namespace Mocklab.Host.Services;
 
 /// <summary>
-/// Instance helper methods for Scriban templates, exposed as <c>helpers</c> (e.g. helpers.guid(), helpers.rand_int(1, 100)).
-/// Uses RandomNumberGenerator for randomness. Stateless and safe (no file/network access).
+/// Cryptographically-random helper functions exposed under <c>helpers.*</c> with their exact method names
+/// (helpers.guid(), helpers.rand_int(1, 100), helpers.alphanum(8), helpers.username(), helpers.email()).
+/// Static so Scriban can import the methods by reflection; stateless and safe (no file/network access).
 /// </summary>
-public sealed class TemplateHelpers
+public static class TemplateHelpers
 {
     private static readonly char[] AlphaNum =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".ToCharArray();
@@ -14,10 +15,10 @@ public sealed class TemplateHelpers
     private static readonly string[] Adj = { "fast", "silent", "brave", "smart", "lazy", "eager" };
     private static readonly string[] Noun = { "tiger", "eagle", "fox", "panda", "otter", "wolf" };
 
-    public string guid() => Guid.NewGuid().ToString();
+    public static string guid() => Guid.NewGuid().ToString();
 
     /// <summary>Random integer in [min, maxInclusive]. Uses RandomNumberGenerator.</summary>
-    public int rand_int(int min, int maxInclusive)
+    public static int rand_int(int min, int maxInclusive)
     {
         if (maxInclusive < min)
             (min, maxInclusive) = (maxInclusive, min);
@@ -25,7 +26,7 @@ public sealed class TemplateHelpers
     }
 
     /// <summary>Cryptographically random alphanumeric string of given length.</summary>
-    public string alphanum(int length = 12)
+    public static string alphanum(int length = 12)
     {
         if (length <= 0) return "";
         var bytes = new byte[length];
@@ -37,7 +38,7 @@ public sealed class TemplateHelpers
     }
 
     /// <summary>Random username: adj_noun + number (e.g. fast_tiger42).</summary>
-    public string username()
+    public static string username()
     {
         var a = Adj[rand_int(0, Adj.Length - 1)];
         var n = Noun[rand_int(0, Noun.Length - 1)];
@@ -46,7 +47,7 @@ public sealed class TemplateHelpers
     }
 
     /// <summary>Random email using username() and optional domain (default example.com).</summary>
-    public string email(string? domain = null)
+    public static string email(string? domain = null)
     {
         domain ??= "example.com";
         return $"{username()}@{domain}";

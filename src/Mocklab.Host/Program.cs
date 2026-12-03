@@ -49,3 +49,6 @@ app.MapHealthChecks("/health");
 app.MapControllers();
 
 app.Run();
+
+// Exposes the implicit Program class to the integration test project (WebApplicationFactory<Program>).
+public partial class Program { }
