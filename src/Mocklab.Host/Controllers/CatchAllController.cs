@@ -83,6 +83,7 @@ public class CatchAllController(
 
         IActionResult result;
         int responseStatusCode;
+        string? templateError = null;
 
         var selected = mockResponse == null
             ? null
@@ -130,8 +131,18 @@ public class CatchAllController(
                 await Task.Delay(selected.DelayMs.Value);
             }
 
-            // Step 3: Body template
-            var processedBody = _templateProcessor.ProcessTemplate(selected.ResponseBody, Request, templateContext);
+            // Step 3: Body template.
+            // On template errors the raw body is returned; surface the error via header + request log
+            // so a single bad token doesn't silently disable the whole template.
+            var renderResult = _templateProcessor.ProcessTemplateDetailed(selected.ResponseBody, Request, templateContext);
+            var processedBody = renderResult.Output;
+            if (renderResult.Error != null)
+            {
+                templateError = renderResult.Error.ReplaceLineEndings(" ");
+                if (templateError.Length > 500)
+                    templateError = templateError[..500];
+                Response.Headers["X-Mocklab-Template-Error"] = templateError;
+            }
 
             // Step 4: Return as ContentResult to avoid deserialize/re-serialize issues (JsonSerializer caused a 204 bug before)
             responseStatusCode = selected.StatusCode;
@@ -166,14 +177,14 @@ public class CatchAllController(
 
         // Log the request
         // A mock without a usable response answered 404: keep its id for diagnosis but do not count it as matched.
-        await LogRequestAsync(requestMethod, requestPath, queryString, requestBody, mockResponse, selected != null, responseStatusCode, stopwatch.ElapsedMilliseconds);
+        await LogRequestAsync(requestMethod, requestPath, queryString, requestBody, mockResponse, selected != null, responseStatusCode, stopwatch.ElapsedMilliseconds, templateError);
 
         return result;
     }
 
     private async Task LogRequestAsync(
         string method, string path, string? queryString, string? requestBody,
-        Models.MockResponse? matchedMock, bool isMatched, int responseStatusCode, long responseTimeMs)
+        Models.MockResponse? matchedMock, bool isMatched, int responseStatusCode, long responseTimeMs, string? templateError = null)
     {
         try
         {
@@ -189,7 +200,8 @@ public class CatchAllController(
                 ResponseStatusCode = responseStatusCode,
                 IsMatched = isMatched,
                 Timestamp = DateTime.UtcNow,
-                ResponseTimeMs = responseTimeMs
+                ResponseTimeMs = responseTimeMs,
+                TemplateError = templateError
             };
 
             _dbContext.RequestLogs.Add(requestLog);

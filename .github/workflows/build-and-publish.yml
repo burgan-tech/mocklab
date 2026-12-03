@@ -148,6 +148,10 @@ jobs:
             --configuration Release \
             --no-build \
             --logger "trx;LogFileName=mocklab-tests.trx"
+          dotnet test ./tests/Mocklab.Host.Tests/Mocklab.Host.Tests.csproj \
+            --configuration Release \
+            --no-build \
+            --logger "trx;LogFileName=mocklab-host-tests.trx"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

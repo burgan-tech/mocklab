@@ -33,8 +33,9 @@ public static class ScribanTemplateHelpers
 
     public static string Guid() => System.Guid.NewGuid().ToString();
 
-    /// <summary>Random integer in [min, max] (both inclusive). Without arguments: 1..999999.</summary>
-    public static int RandomInt(int min = 1, int max = 999999) => Random.Shared.Next(min, max + 1);
+    // Single method with optional parameters: Scriban silently drops a second Import
+    // under the same name, so overloads must not be registered separately.
+    public static int RandomInt(int min = 1, int max = 999_999) => Random.Shared.Next(min, max + 1);
     public static double RandomFloat() => Random.Shared.NextDouble() * 1000;
     public static double RandomDouble(double min, double max)
     {
@@ -71,8 +72,6 @@ public static class ScribanTemplateHelpers
             sb.Append(set[Random.Shared.Next(set.Length)]);
         return sb.ToString();
     }
-    /// <summary>Overload for Scriban: random_string(length) with no custom chars.</summary>
-    /// <summary>Overload for Scriban: random_string(length, chars).</summary>
 
     public static long Timestamp() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public static string IsoTimestamp() => DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);

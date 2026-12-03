@@ -124,7 +124,7 @@ Mocklab uses Scriban syntax. You can use simple expressions or full control-flow
 
 ```json
 {
-  "id": "{{ helpers.guid() }}",
+  "id": "{{ guid }}",
   "status": "{{ random_status }}"
 }
 ```
@@ -133,7 +133,7 @@ Mocklab uses Scriban syntax. You can use simple expressions or full control-flow
 {
   "items": [
     {{ for i in 0..2 }}
-      { "id": "{{ helpers.guid() }}", "amount": {{ helpers.rand_int(10, 500) }} }{{ if !for.last }},{{ end }}
+      { "id": "{{ guid }}", "amount": {{ random_int 10 500 }} }{{ if !for.last }},{{ end }}
     {{ end }}
   ]
 }
@@ -175,7 +175,7 @@ Example:
 
 ```json
 {
-  "requestId": "{{ helpers.guid() }}",
+  "requestId": "{{ guid }}",
   "path": "{{ request.path }}",
   "accountName": "{{ upper request.body.accountName }}",
   "tier": "{{ request.query["tier"] }}",
@@ -185,16 +185,18 @@ Example:
 
 ### Core Helper Methods
 
-For common random and string-generation needs, Mocklab exposes a helper namespace:
+For common random and string-generation needs, Mocklab exposes these helpers. Write them as top-level expressions with no parentheses:
 
 | Helper | Description |
 |---|---|
-| `{{ helpers.guid() }}` | Random UUID |
-| `{{ helpers.rand_int(1, 100) }}` | Random integer within a range |
-| `{{ helpers.alphanum(12) }}` | Random alphanumeric string |
-| `{{ helpers.username() }}` | Generated username such as `fast_tiger42` |
-| `{{ helpers.email() }}` | Generated email using `example.com` |
-| `{{ helpers.email("my.domain.com") }}` | Generated email with custom domain |
+| `{{ guid }}` | Random UUID |
+| `{{ random_int 1 100 }}` | Random integer within a range |
+| `{{ random_alpha_numeric 12 }}` | Random alphanumeric string |
+| `{{ random_username }}` | Generated username such as `fast_tiger42` |
+| `{{ random_email }}` | Generated email using `example.com` |
+| `{{ helpers.email "my.domain.com" }}` | Generated email with custom domain |
+
+> Helpers are also available under the `helpers.*` namespace (e.g. `{{ helpers.guid }}`). Use the top-level form shown above for everyday cases.
 
 Additional top-level utility expressions are also available:
 
@@ -392,7 +394,7 @@ The example below combines request values, helpers, and pre-generated content in
 
 ```json
 {
-  "requestId": "{{ helpers.guid() }}",
+  "requestId": "{{ guid }}",
   "customerId": "{{ request.route.id }}",
   "customerName": "{{ request.body.name }}",
   "accountManager": "{{ random_name }}",
@@ -410,12 +412,24 @@ Conditional responses use the same template capabilities. For example, a respons
 {
   "tier": "{{ request.query["tier"] }}",
   "priority": "{{ random_priority }}",
-  "campaignCode": "{{ helpers.alphanum(8) }}",
+  "campaignCode": "{{ random_alpha_numeric 8 }}",
   "message": "Premium flow activated for {{ request.headers["X-Customer-Id"] }}"
 }
 ```
 
 This allows a single route to return different dynamic payloads depending on which response is selected.
+
+### Troubleshooting Templates
+
+Template processing is all-or-nothing: if any single token in a response body fails to parse or render, the **whole body is returned as-is** — every `{{ ... }}` stays literal, which makes it look like "helpers don't work". When this happens Mocklab tells you why:
+
+- The response includes an `X-Mocklab-Template-Error` header with the error message.
+- The Request Logs page shows the error in the log detail dialog (Template Error section).
+- The full error is written to the server log.
+
+Common causes: calling a helper with the wrong number of arguments (e.g. `{{ random_alpha_numeric }}` without a length), or using parentheses-with-commas call syntax (`{{ random_int(18, 65) }}`) instead of space-separated arguments (`{{ random_int 18 65 }}`).
+
+> For ISO 8601 timestamps in JSON strings use `{{ iso_timestamp }}` or `{{ now_fmt 'yyyy-MM-ddTHH:mm:ssZ' }}`. Raw `{{ now }}` renders as a short date like `20 Jul 2026` — it returns a DateTime object meant to be passed to `date_time_add` / `date_format`.
 
 ## Common Use Cases
 

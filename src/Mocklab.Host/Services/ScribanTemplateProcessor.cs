@@ -21,9 +21,12 @@ public partial class ScribanTemplateProcessor : ITemplateProcessor
     }
 
     public string ProcessTemplate(string template, HttpRequest request, TemplateRequestContext? context = null)
+        => ProcessTemplateDetailed(template, request, context).Output;
+
+    public TemplateRenderResult ProcessTemplateDetailed(string template, HttpRequest request, TemplateRequestContext? context = null)
     {
         if (string.IsNullOrEmpty(template))
-            return template;
+            return new TemplateRenderResult(template ?? string.Empty);
 
         var bodyForTemplate = context?.RequestBody;
         if (bodyForTemplate == null && request.Body != null && request.Body.CanSeek)
@@ -101,16 +104,17 @@ public partial class ScribanTemplateProcessor : ITemplateProcessor
             var parsed = Template.Parse(normalized);
             if (parsed.HasErrors)
             {
-                _logger.LogWarning("Scriban parse errors: {Errors}", string.Join("; ", parsed.Messages));
-                return template;
+                var errors = string.Join("; ", parsed.Messages);
+                _logger.LogWarning("Scriban parse errors: {Errors}", errors);
+                return new TemplateRenderResult(template, errors);
             }
             var result = parsed.Render(templateContext);
-            return result ?? string.Empty;
+            return new TemplateRenderResult(result ?? string.Empty);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Scriban render failed for template (first 200 chars): {Preview}", template.Length > 200 ? template[..200] + "..." : template);
-            return template;
+            return new TemplateRenderResult(template, ex.Message);
         }
     }
 

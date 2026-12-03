@@ -49,7 +49,8 @@ namespace Mocklab.Migrations.Sqlite.Migrations
                     ResponseStatusCode = table.Column<int>(type: "INTEGER", nullable: false),
                     IsMatched = table.Column<bool>(type: "INTEGER", nullable: false),
                     Timestamp = table.Column<DateTime>(type: "TEXT", nullable: false),
-                    ResponseTimeMs = table.Column<long>(type: "INTEGER", nullable: true)
+                    ResponseTimeMs = table.Column<long>(type: "INTEGER", nullable: true),
+                    TemplateError = table.Column<string>(type: "TEXT", nullable: true)
                 },
                 constraints: table =>
                 {

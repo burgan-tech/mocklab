@@ -50,7 +50,8 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                     ResponseStatusCode = table.Column<int>(type: "integer", nullable: false),
                     IsMatched = table.Column<bool>(type: "boolean", nullable: false),
                     Timestamp = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    ResponseTimeMs = table.Column<long>(type: "bigint", nullable: true)
+                    ResponseTimeMs = table.Column<long>(type: "bigint", nullable: true),
+                    TemplateError = table.Column<string>(type: "text", nullable: true)
                 },
                 constraints: table =>
                 {
