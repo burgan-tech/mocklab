@@ -41,8 +41,11 @@ public class CatchAllControllerTemplateErrorTests : IDisposable
             _dbContext,
             Options.Create(new MocklabOptions()),
             new ScribanTemplateProcessor(NullLogger<ScribanTemplateProcessor>.Instance),
-            new RuleEvaluator(NullLogger<RuleEvaluator>.Instance),
-            new SequenceStateManager());
+            new MockMatcher(_dbContext),
+            new ResponseResolver(
+                new RuleEvaluator(NullLogger<RuleEvaluator>.Instance),
+                new SequenceStateManager(),
+                NullLogger<ResponseResolver>.Instance));
 
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Method = method;
@@ -60,10 +63,8 @@ public class CatchAllControllerTemplateErrorTests : IDisposable
         {
             HttpMethod = "GET",
             Route = route,
-            ResponseBody = responseBody,
-            ContentType = "application/json",
-            StatusCode = 200,
-            IsActive = true
+            IsActive = true,
+            Responses = { ResponseVariant.CreateDefault(200, responseBody) }
         });
         await _dbContext.SaveChangesAsync();
     }

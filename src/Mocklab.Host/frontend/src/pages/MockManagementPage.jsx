@@ -6,16 +6,12 @@ import { Button } from 'primereact/button';
 import { Dialog } from 'primereact/dialog';
 import { InputText } from 'primereact/inputtext';
 import { InputTextarea } from 'primereact/inputtextarea';
-import { InputNumber } from 'primereact/inputnumber';
 import { Dropdown } from 'primereact/dropdown';
 import { Checkbox } from 'primereact/checkbox';
 import { Tag } from 'primereact/tag';
 import { Toast } from 'primereact/toast';
 import { Toolbar } from 'primereact/toolbar';
 import { Message } from 'primereact/message';
-import { TabView, TabPanel } from 'primereact/tabview';
-import { Divider } from 'primereact/divider';
-import { Badge } from 'primereact/badge';
 import { IconField } from 'primereact/iconfield';
 import { InputIcon } from 'primereact/inputicon';
 import { ConfirmDialog, confirmDialog } from 'primereact/confirmdialog';
@@ -25,10 +21,9 @@ import { FileUpload } from 'primereact/fileupload';
 import { mockService } from '../services/mockService';
 import { collectionService } from '../services/collectionService';
 import { folderService } from '../services/folderService';
-import { JsonBodyEditor } from '../components/JsonBodyEditor';
-import { HttpStatusCodeInput } from '../components/HttpStatusCodeInput';
+import { MockDialog } from '../components/mock/MockDialog';
 import { TemplateVariablesModal } from '../components/TemplateVariablesModal';
-import { getInputValue } from '../utils/httpStatusCodes';
+import { emptyMock, fromApiMock, getDefaultResponse, countResponses, RESPONSE_KIND } from '../utils/responseVariants';
 
 export default function MockManagementPage() {
   const navigate = useNavigate();
@@ -47,8 +42,6 @@ export default function MockManagementPage() {
   const [openApiJson, setOpenApiJson] = useState('');
   const [openApiLoading, setOpenApiLoading] = useState(false);
   const [templateVariablesModalVisible, setTemplateVariablesModalVisible] = useState(false);
-  const [activeTabIndex, setActiveTabIndex] = useState(0);
-  const [activeRuleSubTab, setActiveRuleSubTab] = useState({});
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [importCollectionDialog, setImportCollectionDialog] = useState(false);
   const [importCollectionJson, setImportCollectionJson] = useState('');
@@ -109,146 +102,12 @@ export default function MockManagementPage() {
   const contextMenuRef = useRef(null);
   const draggedMockRef = useRef(null);
 
-  const emptyMock = {
-    httpMethod: 'GET',
-    route: '',
-    queryString: null,
-    requestBody: null,
-    statusCode: 200,
-    responseBody: '',
-    contentType: 'application/json',
-    description: '',
-    delayMs: null,
-    collectionId: null,
-    folderId: null,
-    isSequential: false,
-    isActive: true,
-    rules: [],
-    sequenceItems: []
-  };
-
-  const emptyRule = {
-    fieldScope: 'body',
-    customField: '',
-    conditionOperator: 'equals',
-    conditionValue: '',
-    statusCode: 200,
-    responseBody: '',
-    contentType: 'application/json',
-    priority: 0,
-    responseHeaders: []
-  };
-
-  // Parse ConditionField (from API) into FieldScope + CustomField for UI
-  const parseConditionField = (conditionField) => {
-    if (!conditionField || typeof conditionField !== 'string' || conditionField.trim() === '') return { fieldScope: 'none', customField: '' };
-    const s = conditionField.trim();
-    if (s.startsWith('body.')) return { fieldScope: 'body', customField: s.slice(5) };
-    if (s.startsWith('header.')) return { fieldScope: 'header', customField: s.slice(7) };
-    if (s.startsWith('query.')) return { fieldScope: 'query', customField: s.slice(6) };
-    if (s.startsWith('route.')) return { fieldScope: 'route', customField: s.slice(6) };
-    if (s.startsWith('cookie.')) return { fieldScope: 'cookie', customField: s.slice(7) };
-    if (s.toLowerCase() === 'method') return { fieldScope: 'method', customField: '' };
-    if (s.toLowerCase() === 'path') return { fieldScope: 'path', customField: '' };
-    return { fieldScope: 'body', customField: s };
-  };
-
-  // Build ConditionField (for API) from FieldScope + CustomField
-  const buildConditionField = (fieldScope, customField) => {
-    const scope = (fieldScope || 'body').toLowerCase();
-    const custom = (customField || '').trim();
-    if (scope === 'none') return '';
-    if (scope === 'method') return 'method';
-    if (scope === 'path') return 'path';
-    if (scope === 'body') return custom ? `body.${custom}` : 'body';
-    if (scope === 'header') return custom ? `header.${custom}` : 'header.';
-    if (scope === 'query') return custom ? `query.${custom}` : 'query.';
-    if (scope === 'route') return custom ? `route.${custom}` : 'route.';
-    if (scope === 'cookie') return custom ? `cookie.${custom}` : 'cookie.';
-    return custom ? `body.${custom}` : 'body';
-  };
-
-  const emptySequenceItem = {
-    order: 0,
-    statusCode: 200,
-    responseBody: '',
-    contentType: 'application/json',
-    delayMs: null
-  };
-
-  const httpMethodOptions = [
-    { label: 'GET', value: 'GET' },
-    { label: 'POST', value: 'POST' },
-    { label: 'PUT', value: 'PUT' },
-    { label: 'DELETE', value: 'DELETE' },
-    { label: 'PATCH', value: 'PATCH' },
-    { label: 'HEAD', value: 'HEAD' },
-    { label: 'OPTIONS', value: 'OPTIONS' }
-  ];
-
-  const contentTypeOptions = [
-    { label: 'application/json', value: 'application/json' },
-    { label: 'application/xml', value: 'application/xml' },
-    { label: 'text/plain', value: 'text/plain' },
-    { label: 'text/html', value: 'text/html' },
-    { label: 'application/x-www-form-urlencoded', value: 'application/x-www-form-urlencoded' }
-  ];
-
-  const operatorOptions = [
-    { label: 'Equals', value: 'equals' },
-    { label: 'Not Equals', value: 'notEquals' },
-    { label: 'Contains', value: 'contains' },
-    { label: 'Starts With', value: 'startsWith' },
-    { label: 'Ends With', value: 'endsWith' },
-    { label: 'Regex', value: 'regex' },
-    { label: 'Exists', value: 'exists' },
-    { label: 'Not Exists', value: 'notExists' },
-    { label: 'Greater Than', value: 'greaterThan' },
-    { label: 'Less Than', value: 'lessThan' }
-  ];
-
   const FOLDER_COLOR_PALETTE = [
     '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
     '#f43f5e', '#ef4444', '#f97316', '#eab308', '#84cc16',
     '#22c55e', '#14b8a6', '#06b6d4', '#0ea5e9', '#3b82f6',
     '#64748b', '#78716c', '#000000'
   ];
-
-  const fieldScopeOptions = [
-    { label: 'No condition (default / else)', value: 'none' },
-    { label: 'Body', value: 'body' },
-    { label: 'Header', value: 'header' },
-    { label: 'Query parameter', value: 'query' },
-    { label: 'Route parameter', value: 'route' },
-    { label: 'Method', value: 'method' },
-    { label: 'Path', value: 'path' },
-    { label: 'Cookie', value: 'cookie' }
-  ];
-
-  const commonHeaderOptions = [
-    { label: 'Content-Type', value: 'Content-Type' },
-    { label: 'Authorization', value: 'Authorization' },
-    { label: 'Cache-Control', value: 'Cache-Control' },
-    { label: 'X-Request-Id', value: 'X-Request-Id' },
-    { label: 'Location', value: 'Location' },
-    { label: 'ETag', value: 'ETag' },
-    { label: 'X-RateLimit-Limit', value: 'X-RateLimit-Limit' },
-    { label: 'X-RateLimit-Remaining', value: 'X-RateLimit-Remaining' },
-    { label: 'Access-Control-Allow-Origin', value: 'Access-Control-Allow-Origin' }
-  ];
-
-  const getCustomFieldPlaceholder = (fieldScope) => {
-    switch ((fieldScope || '').toLowerCase()) {
-      case 'body': return 'e.g. data.name, items[0].id';
-      case 'header': return 'e.g. Authorization, X-Api-Key';
-      case 'query': return 'e.g. page, filter';
-      case 'route': return 'e.g. id, reference';
-      case 'method': return 'N/A';
-      case 'path': return 'N/A';
-      case 'cookie': return 'e.g. sessionId';
-      default: return 'Field name or path';
-    }
-  };
 
   useEffect(() => {
     loadCollections();
@@ -668,81 +527,36 @@ export default function MockManagementPage() {
   const showCollectionColumn = treeSelectionData.type === 'all' || treeSelectionData.type === 'uncategorized';
 
   const openNew = () => {
-    setMock(emptyMock);
+    setMock(emptyMock());
     setIsEditMode(false);
-    setActiveTabIndex(0);
     setTemplateVariablesModalVisible(false);
     setMockDialog(true);
   };
 
   const openNewMockInFolder = (collectionId, folderId) => {
-    setMock({ ...emptyMock, collectionId, folderId });
+    setMock({ ...emptyMock(), collectionId, folderId });
     setIsEditMode(false);
-    setActiveTabIndex(0);
     setTemplateVariablesModalVisible(false);
     setMockDialog(true);
   };
 
   const hideDialog = () => {
     setMockDialog(false);
-    setActiveTabIndex(0);
-    setActiveRuleSubTab({});
   };
 
-  const saveMock = async () => {
-    if (!mock.route.trim()) {
-      toast.current.show({
-        severity: 'warn',
-        summary: 'Warning',
-        detail: 'Please enter a route',
-        life: 3000
-      });
-      return;
-    }
-
+  /** Receives the API payload (responses[] already assembled) from MockDialog. */
+  const saveMock = async (apiMock) => {
     try {
-      // Clean up sequence items ordering before save; ensure folderId is null when uncategorized
-      const mockToSave = { ...mock };
-      mockToSave.folderId = mock.folderId ?? null;
-      if (mockToSave.rules) {
-        mockToSave.rules = mockToSave.rules.map((r) => {
-          const { fieldScope, customField, ...rest } = r;
-          const rulePayload = { ...rest, conditionField: buildConditionField(fieldScope, customField) };
-          rulePayload.responseHeaders = Array.isArray(r.responseHeaders)
-            ? r.responseHeaders.filter((h) => h && (h.key || '').trim()).map((h) => ({ key: (h.key || '').trim(), value: h.value || '' }))
-            : [];
-          return rulePayload;
-        });
-      }
-      if (mockToSave.sequenceItems) {
-        mockToSave.sequenceItems = mockToSave.sequenceItems.map((item, idx) => ({
-          ...item,
-          order: idx
-        }));
-      }
-
       if (isEditMode) {
-        await mockService.updateMock(mock.id, mockToSave);
-        toast.current.show({
-          severity: 'success',
-          summary: 'Success',
-          detail: 'Mock updated successfully',
-          life: 3000
-        });
+        await mockService.updateMock(mock.id, apiMock);
+        toast.current.show({ severity: 'success', summary: 'Success', detail: 'Mock updated successfully', life: 3000 });
       } else {
-        await mockService.createMock(mockToSave);
-        toast.current.show({
-          severity: 'success',
-          summary: 'Success',
-          detail: 'Mock created successfully',
-          life: 3000
-        });
+        await mockService.createMock(apiMock);
+        toast.current.show({ severity: 'success', summary: 'Success', detail: 'Mock created successfully', life: 3000 });
       }
 
       setMockDialog(false);
-      setMock(emptyMock);
-      setActiveTabIndex(0);
-      setActiveRuleSubTab({});
+      setMock(null);
       loadMocks();
       loadCollections();
     } catch (error) {
@@ -757,16 +571,9 @@ export default function MockManagementPage() {
 
   const editMock = async (mockRow) => {
     try {
-      // Fetch full mock details (with rules and sequence items)
       const fullMock = await mockService.getMock(mockRow.id);
-      const rulesWithScope = (fullMock.rules || []).map((r) => ({
-        ...r,
-        ...parseConditionField(r.conditionField),
-        responseHeaders: Array.isArray(r.responseHeaders) ? r.responseHeaders.map((h) => ({ key: h.key || '', value: h.value || '' })) : []
-      }));
-      setMock({ ...fullMock, rules: rulesWithScope });
+      setMock(fromApiMock(fullMock));
       setIsEditMode(true);
-      setActiveTabIndex(0);
       setTemplateVariablesModalVisible(false);
       setMockDialog(true);
     } catch (error) {
@@ -1013,7 +820,7 @@ export default function MockManagementPage() {
       toast.current.show({
         severity: 'success',
         summary: 'Success',
-        detail: `Mock imported: ${result.httpMethod} ${result.route} (${result.statusCode})`,
+        detail: `Mock imported: ${result.httpMethod} ${result.route} (${getDefaultResponse(result)?.statusCode ?? "-"})`,
         life: 4000
       });
       setCurlDialog(false);
@@ -1050,92 +857,6 @@ export default function MockManagementPage() {
     }
   };
 
-  const onInputChange = (e, name) => {
-    const val = getInputValue(e);
-    let _mock = { ...mock };
-    _mock[`${name}`] = val;
-    setMock(_mock);
-  };
-
-  // ========== Rules Helpers ==========
-  const addRule = () => {
-    const _mock = { ...mock };
-    const newPriority = _mock.rules.length > 0
-      ? Math.max(..._mock.rules.map(r => r.priority)) + 1
-      : 0;
-    _mock.rules = [..._mock.rules, { ...emptyRule, priority: newPriority }];
-    setMock(_mock);
-  };
-
-  const removeRule = (index) => {
-    const _mock = { ...mock };
-    _mock.rules = _mock.rules.filter((_, i) => i !== index);
-    setMock(_mock);
-  };
-
-  const updateRule = (index, field, value) => {
-    const _mock = { ...mock };
-    _mock.rules = _mock.rules.map((r, i) => i === index ? { ...r, [field]: value } : r);
-    setMock(_mock);
-  };
-
-  const addRuleHeader = (ruleIndex) => {
-    const _mock = { ...mock };
-    const rule = _mock.rules[ruleIndex];
-    const headers = Array.isArray(rule.responseHeaders) ? [...rule.responseHeaders] : [];
-    headers.push({ key: '', value: '' });
-    _mock.rules = _mock.rules.map((r, i) => i === ruleIndex ? { ...r, responseHeaders: headers } : r);
-    setMock(_mock);
-  };
-
-  const removeRuleHeader = (ruleIndex, headerIndex) => {
-    const _mock = { ...mock };
-    const rule = _mock.rules[ruleIndex];
-    const headers = Array.isArray(rule.responseHeaders) ? rule.responseHeaders.filter((_, j) => j !== headerIndex) : [];
-    _mock.rules = _mock.rules.map((r, i) => i === ruleIndex ? { ...r, responseHeaders: headers } : r);
-    setMock(_mock);
-  };
-
-  const updateRuleHeader = (ruleIndex, headerIndex, field, value) => {
-    const _mock = { ...mock };
-    const rule = _mock.rules[ruleIndex];
-    const headers = Array.isArray(rule.responseHeaders) ? [...rule.responseHeaders] : [];
-    if (!headers[headerIndex]) headers[headerIndex] = { key: '', value: '' };
-    headers[headerIndex] = { ...headers[headerIndex], [field]: value };
-    _mock.rules = _mock.rules.map((r, i) => i === ruleIndex ? { ...r, responseHeaders: headers } : r);
-    setMock(_mock);
-  };
-
-  // ========== Sequence Helpers ==========
-  const addSequenceItem = () => {
-    const _mock = { ...mock };
-    const newOrder = _mock.sequenceItems.length;
-    _mock.sequenceItems = [..._mock.sequenceItems, { ...emptySequenceItem, order: newOrder }];
-    setMock(_mock);
-  };
-
-  const removeSequenceItem = (index) => {
-    const _mock = { ...mock };
-    _mock.sequenceItems = _mock.sequenceItems.filter((_, i) => i !== index);
-    setMock(_mock);
-  };
-
-  const updateSequenceItem = (index, field, value) => {
-    const _mock = { ...mock };
-    _mock.sequenceItems = _mock.sequenceItems.map((s, i) => i === index ? { ...s, [field]: value } : s);
-    setMock(_mock);
-  };
-
-  const moveSequenceItem = (index, direction) => {
-    const _mock = { ...mock };
-    const items = [..._mock.sequenceItems];
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= items.length) return;
-    [items[index], items[targetIndex]] = [items[targetIndex], items[index]];
-    _mock.sequenceItems = items;
-    setMock(_mock);
-  };
-
   // ========== Column Templates ==========
   const statusBodyTemplate = (rowData) => (
     <Tag
@@ -1160,19 +881,22 @@ export default function MockManagementPage() {
       if (code >= 500) return 'danger';
       return 'secondary';
     };
-    return <Tag value={rowData.statusCode} severity={getSeverity(rowData.statusCode)} />;
+    const statusCode = getDefaultResponse(rowData)?.statusCode;
+    return statusCode ? <Tag value={statusCode} severity={getSeverity(statusCode)} /> : <span className="text-color-secondary">-</span>;
   };
 
   const featuresBodyTemplate = (rowData) => {
     const features = [];
-    if (rowData.rules && rowData.rules.length > 0) {
+    const conditionals = countResponses(rowData, RESPONSE_KIND.Conditional);
+    const steps = countResponses(rowData, RESPONSE_KIND.Step);
+    if (conditionals > 0) {
       features.push(
-        <Tag key="rules" value={`${rowData.rules.length} Rules`} severity="info" icon="pi pi-sitemap" className="mr-1" />
+        <Tag key="rules" value={`${conditionals} Conditional`} severity="info" icon="pi pi-sitemap" className="mr-1" />
       );
     }
-    if (rowData.isSequential && rowData.sequenceItems && rowData.sequenceItems.length > 0) {
+    if (rowData.isSequential && steps > 0) {
       features.push(
-        <Tag key="seq" value={`${rowData.sequenceItems.length} Steps`} severity="help" icon="pi pi-replay" className="mr-1" />
+        <Tag key="seq" value={`${steps} Steps`} severity="help" icon="pi pi-replay" className="mr-1" />
       );
     }
     return features.length > 0 ? <div className="flex flex-wrap gap-1">{features}</div> : <span className="text-color-secondary">-</span>;
@@ -1215,7 +939,7 @@ export default function MockManagementPage() {
         tooltip="Clone to collection"
         tooltipOptions={{ position: 'top' }}
       />
-      {rowData.isSequential && rowData.sequenceItems && rowData.sequenceItems.length > 0 && (
+      {rowData.isSequential && countResponses(rowData, RESPONSE_KIND.Step) > 0 && (
         <Button
           icon="pi pi-replay"
           rounded text
@@ -1263,326 +987,6 @@ export default function MockManagementPage() {
         <InputIcon className="pi pi-search" />
         <InputText type="search" onInput={(e) => setGlobalFilter(e.target.value)} placeholder="Search..." />
       </IconField>
-    </div>
-  );
-
-  const mockDialogFooter = (
-    <>
-      <Button label="Cancel" icon="pi pi-times" outlined severity="secondary" onClick={hideDialog} />
-      <Button label="Save" icon="pi pi-check" onClick={saveMock} />
-    </>
-  );
-
-  // ========== Rule Editor Tab Content ==========
-  const renderRulesTab = () => (
-    <div>
-      <div className="flex align-items-center justify-content-between mb-3">
-        <div>
-          <p className="text-color-secondary m-0 text-sm">
-            Rules are evaluated in priority order (ascending). The first matching rule overrides the default response.
-          </p>
-        </div>
-        <Button label="Add Rule" icon="pi pi-plus" size="small" severity="info" onClick={addRule} />
-      </div>
-
-      {(!mock?.rules || mock.rules.length === 0) && (
-        <Message severity="info" text="No rules defined. The default response will always be used." className="w-full" />
-      )}
-
-      {mock?.rules?.map((rule, index) => (
-        <div key={index} className="surface-ground border-round p-3 mb-3">
-          <div className="flex align-items-center justify-content-between mb-2">
-            <span className="font-semibold text-sm">Rule {index + 1}</span>
-            <Button icon="pi pi-trash" rounded text severity="danger" size="small" onClick={() => removeRule(index)} tooltip="Remove Rule" />
-          </div>
-
-          <TabView
-            activeIndex={activeRuleSubTab[index] ?? 0}
-            onTabChange={(e) => setActiveRuleSubTab((prev) => ({ ...prev, [index]: e.index }))}
-          >
-            <TabPanel header="Status & Body" leftIcon="pi pi-file mr-1">
-              <div className="grid">
-                <div className="col-12 md:col-3">
-                  <div className="field mb-2">
-                    <label className="text-sm font-medium mb-1 block">Status Code</label>
-                    <HttpStatusCodeInput
-                      value={rule.statusCode}
-                      onChange={(value) => updateRule(index, 'statusCode', value)}
-                      className="w-full"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-                </div>
-                <div className="col-12 md:col-4">
-                  <div className="field mb-2">
-                    <label className="text-sm font-medium mb-1 block">Content Type</label>
-                    <Dropdown
-                      value={rule.contentType}
-                      options={contentTypeOptions}
-                      onChange={(e) => updateRule(index, 'contentType', e.value)}
-                      editable
-                      className="w-full"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-                </div>
-                <div className="col-12">
-                  <div className="field mb-0">
-                    <div className="flex align-items-center justify-content-between mb-1">
-                      <label className="text-sm font-medium mb-1 block">Response Body</label>
-                      <Button type="button" label="Variables" icon="pi pi-info-circle" link size="small" className="p-0" onClick={() => setTemplateVariablesModalVisible(true)} />
-                    </div>
-                    <JsonBodyEditor
-                      value={rule.responseBody || ''}
-                      onChange={(v) => updateRule(index, 'responseBody', v ?? '')}
-                      height={160}
-                      toastRef={toast}
-                      autoBeautify={true}
-                    />
-                  </div>
-                </div>
-              </div>
-            </TabPanel>
-
-            <TabPanel header="Headers" leftIcon="pi pi-list mr-1">
-              <p className="text-sm text-color-secondary mt-0 mb-2">Response headers when this rule matches. Key can be selected from common headers or entered as custom.</p>
-              <div className="flex flex-column gap-2">
-                {(rule.responseHeaders || []).map((h, hi) => (
-                  <div key={hi} className="flex align-items-center gap-2 flex-wrap">
-                    <Dropdown
-                      value={h.key || ''}
-                      options={commonHeaderOptions}
-                      onChange={(e) => updateRuleHeader(index, hi, 'key', e.value ?? '')}
-                      placeholder="Header name"
-                      editable
-                      className="flex-grow-1"
-                      style={{ minWidth: '10rem' }}
-                    />
-                    <InputText
-                      value={h.value || ''}
-                      onChange={(e) => updateRuleHeader(index, hi, 'value', e.target.value)}
-                      placeholder="Value"
-                      className="flex-grow-1"
-                      style={{ minWidth: '10rem' }}
-                    />
-                    <Button icon="pi pi-trash" rounded text severity="danger" size="small" onClick={() => removeRuleHeader(index, hi)} tooltip="Remove header" />
-                  </div>
-                ))}
-                <Button label="Add header" icon="pi pi-plus" size="small" outlined onClick={() => addRuleHeader(index)} />
-              </div>
-            </TabPanel>
-
-            <TabPanel header="Rules" leftIcon="pi pi-filter mr-1">
-              <p className="text-sm text-color-secondary mt-0 mb-2">Condition that determines when this rule applies.</p>
-              <div className="grid">
-                <div className="col-12 md:col-2">
-                  <div className="field mb-2">
-                    <label className="text-sm font-medium mb-1 block">Field Scope</label>
-                    <Dropdown
-                      value={rule.fieldScope ?? 'body'}
-                      options={fieldScopeOptions}
-                      onChange={(e) => updateRule(index, 'fieldScope', e.value)}
-                      className="w-full"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-                </div>
-                {rule.fieldScope !== 'none' && (
-                  <>
-                    <div className="col-12 md:col-3">
-                      <div className="field mb-2">
-                        <label className="text-sm font-medium mb-1 block">Custom Field</label>
-                        <InputText
-                          value={rule.customField ?? ''}
-                          onChange={(e) => updateRule(index, 'customField', e.target.value)}
-                          placeholder={getCustomFieldPlaceholder(rule.fieldScope)}
-                          disabled={rule.fieldScope === 'method' || rule.fieldScope === 'path'}
-                          className="w-full"
-                          style={{ fontSize: '0.85rem' }}
-                        />
-                      </div>
-                    </div>
-                    <div className="col-12 md:col-2">
-                      <div className="field mb-2">
-                        <label className="text-sm font-medium mb-1 block">Operator</label>
-                        <Dropdown
-                          value={rule.conditionOperator}
-                          options={operatorOptions}
-                          onChange={(e) => updateRule(index, 'conditionOperator', e.value)}
-                          className="w-full"
-                          style={{ fontSize: '0.85rem' }}
-                        />
-                      </div>
-                    </div>
-                    <div className="col-12 md:col-3">
-                      <div className="field mb-2">
-                        <label className="text-sm font-medium mb-1 block">Value</label>
-                        <InputText
-                          value={rule.conditionValue || ''}
-                          onChange={(e) => updateRule(index, 'conditionValue', e.target.value)}
-                          placeholder="Match value"
-                          disabled={rule.conditionOperator === 'exists' || rule.conditionOperator === 'notExists'}
-                          className="w-full"
-                          style={{ fontSize: '0.85rem' }}
-                        />
-                      </div>
-                    </div>
-                  </>
-                )}
-                {rule.fieldScope === 'none' && (
-                  <div className="col-12 md:col-8">
-                    <div className="flex align-items-center h-full pb-2">
-                      <span className="text-sm text-color-secondary">
-                        This rule always matches — use it as a default/else branch (place it last with the highest priority number).
-                      </span>
-                    </div>
-                  </div>
-                )}
-                <div className="col-12 md:col-2">
-                  <div className="field mb-2">
-                    <label className="text-sm font-medium mb-1 block">Priority</label>
-                    <InputNumber
-                      value={rule.priority}
-                      onValueChange={(e) => updateRule(index, 'priority', e.value ?? 0)}
-                      min={0}
-                      max={999}
-                      className="w-full"
-                      inputStyle={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </TabPanel>
-          </TabView>
-        </div>
-      ))}
-    </div>
-  );
-
-  // ========== Sequence Editor Tab Content ==========
-  const renderSequenceTab = () => (
-    <div>
-      <div className="flex align-items-center justify-content-between mb-3">
-        <div className="flex align-items-center gap-3">
-          <div className="flex align-items-center">
-            <Checkbox
-              inputId="isSequential"
-              checked={mock?.isSequential || false}
-              onChange={(e) => {
-                let _mock = { ...mock };
-                _mock.isSequential = e.checked;
-                setMock(_mock);
-              }}
-            />
-            <label htmlFor="isSequential" className="ml-2 font-semibold">Enable Sequential Mode</label>
-          </div>
-        </div>
-        <Button
-          label="Add Step"
-          icon="pi pi-plus"
-          size="small"
-          severity="help"
-          onClick={addSequenceItem}
-          disabled={!mock?.isSequential}
-        />
-      </div>
-
-      <p className="text-color-secondary text-sm mt-0 mb-3">
-        When enabled, each request cycles through steps in order instead of returning the default response.
-        After the last step, it wraps back to the first.
-      </p>
-
-      {!mock?.isSequential && (
-        <Message severity="info" text="Enable sequential mode to configure response steps." className="w-full" />
-      )}
-
-      {mock?.isSequential && (!mock?.sequenceItems || mock.sequenceItems.length === 0) && (
-        <Message severity="warn" text="No steps defined. Add at least one step to use sequential mode." className="w-full" />
-      )}
-
-      {mock?.isSequential && mock?.sequenceItems?.map((item, index) => (
-        <div key={index} className="surface-ground border-round p-3 mb-3">
-          <div className="flex align-items-center justify-content-between mb-2">
-            <div className="flex align-items-center gap-2">
-              <Badge value={index + 1} severity="help" />
-              <span className="font-semibold text-sm">Step {index + 1}</span>
-            </div>
-            <div className="flex gap-1">
-              <Button
-                icon="pi pi-arrow-up"
-                rounded text size="small"
-                disabled={index === 0}
-                onClick={() => moveSequenceItem(index, -1)}
-                tooltip="Move Up"
-              />
-              <Button
-                icon="pi pi-arrow-down"
-                rounded text size="small"
-                disabled={index === mock.sequenceItems.length - 1}
-                onClick={() => moveSequenceItem(index, 1)}
-                tooltip="Move Down"
-              />
-              <Button icon="pi pi-trash" rounded text severity="danger" size="small" onClick={() => removeSequenceItem(index)} tooltip="Remove Step" />
-            </div>
-          </div>
-
-          <div className="grid">
-            <div className="col-12 md:col-3">
-              <div className="field mb-2">
-                <label className="text-sm font-medium mb-1 block">Status Code</label>
-                <HttpStatusCodeInput
-                  value={item.statusCode}
-                  onChange={(value) => updateSequenceItem(index, 'statusCode', value)}
-                  className="w-full"
-                  style={{ fontSize: '0.85rem' }}
-                />
-              </div>
-            </div>
-            <div className="col-12 md:col-4">
-              <div className="field mb-2">
-                <label className="text-sm font-medium mb-1 block">Content Type</label>
-                <Dropdown
-                  value={item.contentType}
-                  options={contentTypeOptions}
-                  onChange={(e) => updateSequenceItem(index, 'contentType', e.value)}
-                  editable
-                  className="w-full"
-                  style={{ fontSize: '0.85rem' }}
-                />
-              </div>
-            </div>
-            <div className="col-12 md:col-3">
-              <div className="field mb-2">
-                <label className="text-sm font-medium mb-1 block">Delay (ms)</label>
-                <InputNumber
-                  value={item.delayMs}
-                  onValueChange={(e) => updateSequenceItem(index, 'delayMs', e.value)}
-                  min={0}
-                  max={30000}
-                  placeholder="Optional"
-                  className="w-full"
-                  inputStyle={{ fontSize: '0.85rem' }}
-                />
-              </div>
-            </div>
-            <div className="col-12">
-              <div className="field mb-0">
-                <div className="flex align-items-center justify-content-between mb-1">
-                  <label className="text-sm font-medium mb-1 block">Response Body</label>
-                  <Button type="button" label="Variables" icon="pi pi-info-circle" link size="small" className="p-0" onClick={() => setTemplateVariablesModalVisible(true)} />
-                </div>
-                <JsonBodyEditor
-                  value={item.responseBody || ''}
-                  onChange={(v) => updateSequenceItem(index, 'responseBody', v ?? '')}
-                  height={160}
-                  toastRef={toast}
-                  autoBeautify={true}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      ))}
     </div>
   );
 
@@ -2178,16 +1582,13 @@ export default function MockManagementPage() {
               <Column body={dragHandleTemplate} exportable={false} style={{ width: '2.5rem' }} />
               <Column field="httpMethod" header="Method" sortable body={httpMethodBodyTemplate} style={{ width: '6rem' }} />
               <Column field="route" header="Route" sortable style={{ minWidth: '14rem' }} />
-              <Column field="statusCode" header="Status" sortable body={statusCodeBodyTemplate} style={{ width: '5.5rem' }} />
+              <Column header="Status" body={statusCodeBodyTemplate} style={{ width: '5.5rem' }} />
               <Column
-                field="delayMs"
                 header="Delay"
-                sortable
-                body={(rowData) => rowData.delayMs ? (
-                  <Tag value={`${rowData.delayMs}ms`} severity="warning" />
-                ) : (
-                  <span className="text-color-secondary">-</span>
-                )}
+                body={(rowData) => {
+                  const delayMs = getDefaultResponse(rowData)?.delayMs;
+                  return delayMs ? <Tag value={`${delayMs}ms`} severity="warning" /> : <span className="text-color-secondary">-</span>;
+                }}
                 style={{ width: '5.5rem' }}
               />
               <Column
@@ -2223,237 +1624,16 @@ export default function MockManagementPage() {
         </div>
       </div>
 
-      {/* Mock Dialog with TabView */}
-      <Dialog
+      <MockDialog
         visible={mockDialog}
-        style={{ width: 'min(900px, 95vw)' }}
-        header={isEditMode ? 'Edit Mock Response' : 'New Mock Response'}
-        modal
-        className="p-fluid"
-        footer={mockDialogFooter}
+        initialMock={mock}
+        isEditMode={isEditMode}
+        collections={collections}
         onHide={hideDialog}
-        breakpoints={{ '960px': '90vw', '641px': '95vw' }}
-      >
-        <TabView activeIndex={activeTabIndex} onTabChange={(e) => setActiveTabIndex(e.index)}>
-          {/* Tab 1: Basic Settings — Route definition + Default response */}
-          <TabPanel header="Basic" leftIcon="pi pi-cog mr-2">
-            <div className="grid">
-              {/* Section 1: Route definition */}
-              <div className="col-12">
-                <h4 className="mt-0 mb-2 font-medium text-color-secondary">Route definition</h4>
-              </div>
-              <div className="col-12 md:col-6">
-                <div className="field">
-                  <label htmlFor="httpMethod">HTTP Method <span className="text-red-500">*</span></label>
-                  <Dropdown
-                    id="httpMethod"
-                    value={mock?.httpMethod || ''}
-                    options={httpMethodOptions}
-                    onChange={(e) => onInputChange(e, 'httpMethod')}
-                    placeholder="Select HTTP method"
-                  />
-                </div>
-              </div>
-              <div className="col-12 md:col-6">
-                <div className="field">
-                  <label htmlFor="delayMs">Response Delay (ms)</label>
-                  <InputNumber
-                    id="delayMs"
-                    value={mock?.delayMs}
-                    onValueChange={(e) => {
-                      let _mock = { ...mock };
-                      _mock.delayMs = e.value;
-                      setMock(_mock);
-                    }}
-                    placeholder="e.g., 500"
-                    min={0}
-                    max={30000}
-                  />
-                  <small>Optional. Simulate network latency (0-30000ms)</small>
-                </div>
-              </div>
-              <div className="col-12">
-                <div className="field">
-                  <label htmlFor="route">Route Pattern <span className="text-red-500">*</span></label>
-                  <InputText
-                    id="route"
-                    value={mock?.route || ''}
-                    onChange={(e) => onInputChange(e, 'route')}
-                    placeholder="e.g., /api/users/{id}"
-                    required
-                  />
-                  <small>Use {'{parameter}'} for path parameters</small>
-                </div>
-              </div>
-              <div className="col-12">
-                <div className="field">
-                  <label htmlFor="description">Description</label>
-                  <InputText
-                    id="description"
-                    value={mock?.description || ''}
-                    onChange={(e) => onInputChange(e, 'description')}
-                    placeholder="Brief description of this mock response"
-                  />
-                </div>
-              </div>
-              <div className="col-12 md:col-6">
-                <div className="field">
-                  <label htmlFor="queryString">Query Parameter</label>
-                  <InputText
-                    id="queryString"
-                    value={mock?.queryString || ''}
-                    onChange={(e) => onInputChange(e, 'queryString')}
-                    placeholder="e.g., ?page=1&size=10"
-                  />
-                </div>
-              </div>
-              <div className="col-12 md:col-6">
-                <div className="field">
-                  <label htmlFor="collectionId">Collection</label>
-                  <Dropdown
-                    id="collectionId"
-                    value={mock?.collectionId}
-                    options={collections.map(c => ({ label: c.name, value: c.id }))}
-                    onChange={(e) => {
-                      let _mock = { ...mock };
-                      _mock.collectionId = e.value;
-                      _mock.folderId = null;
-                      setMock(_mock);
-                    }}
-                    placeholder="No collection"
-                    showClear
-                  />
-                </div>
-              </div>
-              <div className="col-12 md:col-6">
-                <div className="field">
-                  <label htmlFor="folderId">Folder</label>
-                  <Dropdown
-                    id="folderId"
-                    value={mock?.folderId ?? null}
-                    options={[
-                      { label: 'Uncategorized', value: null },
-                      ...(collections.find(c => c.id === mock?.collectionId)?.folders || []).map(f => ({ label: f.name, value: f.id }))
-                    ]}
-                    onChange={(e) => {
-                      let _mock = { ...mock };
-                      _mock.folderId = e.value !== undefined && e.value !== null ? e.value : null;
-                      setMock(_mock);
-                    }}
-                    placeholder="Uncategorized (optional)"
-                    showClear
-                    disabled={!mock?.collectionId}
-                  />
-                  <small>Optional. Leave as Uncategorized for no folder.</small>
-                </div>
-              </div>
-              <div className="col-12">
-                <div className="field-checkbox">
-                  <Checkbox
-                    inputId="isActive"
-                    checked={mock?.isActive || false}
-                    onChange={(e) => {
-                      let _mock = { ...mock };
-                      _mock.isActive = e.checked;
-                      setMock(_mock);
-                    }}
-                  />
-                  <label htmlFor="isActive" className="ml-2 font-semibold">Active</label>
-                </div>
-              </div>
-
-              {/* Section 2: Default response (when no rule matches) */}
-              <div className="col-12 mt-3">
-                <Divider />
-                <h4 className="mb-2 font-medium text-color-secondary">Default response</h4>
-                <p className="text-sm text-color-secondary mt-0 mb-2">Returned when no rule matches.</p>
-              </div>
-              <div className="col-12 md:col-6">
-                <div className="field">
-                  <label htmlFor="statusCode">Status Code <span className="text-red-500">*</span></label>
-                  <HttpStatusCodeInput
-                    inputId="statusCode"
-                    value={mock?.statusCode ?? 200}
-                    onChange={(value) => setMock((prev) => ({ ...prev, statusCode: value }))}
-                    placeholder="Select status code"
-                  />
-                </div>
-              </div>
-              <div className="col-12 md:col-6">
-                <div className="field">
-                  <label htmlFor="contentType">Content Type</label>
-                  <Dropdown
-                    id="contentType"
-                    value={mock?.contentType || 'application/json'}
-                    options={contentTypeOptions}
-                    onChange={(e) => onInputChange(e, 'contentType')}
-                    placeholder="Select content type"
-                    editable
-                  />
-                </div>
-              </div>
-              <div className="col-12">
-                <div className="field">
-                  <div className="flex align-items-center justify-content-between mb-1">
-                    <label htmlFor="requestBody">Request Body (optional)</label>
-                    <Button type="button" label="Variables" icon="pi pi-info-circle" link size="small" className="p-0" onClick={() => setTemplateVariablesModalVisible(true)} />
-                  </div>
-                  <JsonBodyEditor
-                    key={`mock-${mock?.id ?? 'new'}-request`}
-                    value={mock?.requestBody || ''}
-                    onChange={(v) => onInputChange({ target: { value: v } }, 'requestBody')}
-                    height={160}
-                    toastRef={toast}
-                    autoBeautify={true}
-                  />
-                </div>
-              </div>
-              <div className="col-12">
-                <div className="field">
-                  <div className="flex align-items-center justify-content-between mb-1">
-                    <label htmlFor="responseBody">Response Body <span className="text-red-500">*</span></label>
-                    <Button type="button" label="Variables" icon="pi pi-info-circle" link size="small" className="p-0" onClick={() => setTemplateVariablesModalVisible(true)} />
-                  </div>
-                  <JsonBodyEditor
-                    key={`mock-${mock?.id ?? 'new'}-response`}
-                    value={mock?.responseBody || ''}
-                    onChange={(v) => onInputChange({ target: { value: v } }, 'responseBody')}
-                    height={220}
-                    toastRef={toast}
-                    autoBeautify={true}
-                  />
-                </div>
-              </div>
-            </div>
-          </TabPanel>
-
-          {/* Tab 2: Response Rules */}
-          <TabPanel
-            header={
-              <span>
-                Response Rules
-                {mock?.rules?.length > 0 && <Badge value={mock.rules.length} severity="info" className="ml-2" />}
-              </span>
-            }
-            leftIcon="pi pi-sitemap mr-2"
-          >
-            {renderRulesTab()}
-          </TabPanel>
-
-          {/* Tab 3: Sequence */}
-          <TabPanel
-            header={
-              <span>
-                Sequence
-                {mock?.isSequential && mock?.sequenceItems?.length > 0 && <Badge value={mock.sequenceItems.length} severity="help" className="ml-2" />}
-              </span>
-            }
-            leftIcon="pi pi-replay mr-2"
-          >
-            {renderSequenceTab()}
-          </TabPanel>
-        </TabView>
-      </Dialog>
+        onSave={saveMock}
+        onOpenTemplates={() => setTemplateVariablesModalVisible(true)}
+        toastRef={toast}
+      />
 
       <TemplateVariablesModal visible={templateVariablesModalVisible} onHide={() => setTemplateVariablesModalVisible(false)} />
 

@@ -32,6 +32,21 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mocklab_tests
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Generate GitHub App Token
         id: generate_token
@@ -102,6 +117,17 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run frontend tests
+        working-directory: src/Mocklab.Host/frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
       - name: Restore dependencies
         run: dotnet restore ./Mocklab.slnx
 
@@ -111,6 +137,21 @@ jobs:
             --configuration Release \
             --no-restore \
             -p:Version=${{ steps.version.outputs.version }}
+
+      - name: Run tests
+        env:
+          # PostgreSQL smoke tests run against the service container; REQUIRED turns "no server" into a failure.
+          MOCKLAB_PG_CONNECTION: Host=localhost;Port=5432;Database=mocklab_tests;Username=postgres;Password=postgres
+          MOCKLAB_PG_REQUIRED: '1'
+        run: |
+          dotnet test ./tests/Mocklab.Tests/Mocklab.Tests.csproj \
+            --configuration Release \
+            --no-build \
+            --logger "trx;LogFileName=mocklab-tests.trx"
+          dotnet test ./tests/Mocklab.Host.Tests/Mocklab.Host.Tests.csproj \
+            --configuration Release \
+            --no-build \
+            --logger "trx;LogFileName=mocklab-host-tests.trx"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

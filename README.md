@@ -27,10 +27,10 @@ app.UseMocklab();
 - Configurable route prefix to scope mock endpoints
 - Schema isolation when sharing the host database
 - **Collections** — Group and organize mocks with color-coded categories, import/export
-- **Conditional Rules** — Return different responses based on headers, query params, body, method (regex supported)
+- **One mock, many responses** — A default response plus conditional responses (headers, query, body, route, cookie; regex supported) and sequential steps, each with its own status, body, headers and delay
 - **Sequential Responses** — Stateful mock sequences for retry, rate-limit, and progress testing
-- **Dynamic Templates** — `{{$randomUUID}}`, `{{$randomName}}`, `{{$request.header.X}}` and more
-- **Response Delays** — Simulate latency at mock or sequence-step level
+- **Dynamic Templates** — Scriban in bodies and header values: `{{ request.body.name }}`, `{{ random_int 1 100 }}`, `{{ helpers.guid() }}` and more (legacy `{{$randomUUID}}` still works)
+- **Response Delays** — Simulate latency per response
 - **Request Logging** — Monitor all incoming requests with match status and response times
 
 ## Quick Start

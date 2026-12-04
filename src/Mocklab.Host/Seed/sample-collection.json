@@ -1,0 +1,75 @@
+{
+  "formatVersion": 2,
+  "collection": {
+    "name": "Sample",
+    "description": "Sample mocks created by Mocklab:SeedSampleData. Safe to edit or delete.",
+    "color": "#6366f1"
+  },
+  "folders": [],
+  "mocks": [
+    {
+      "httpMethod": "GET",
+      "route": "/api/users",
+      "description": "User list",
+      "responses": [
+        {
+          "kind": "Default",
+          "statusCode": 200,
+          "responseBody": "{\"users\": [{\"id\": 1, \"name\": \"John Doe\"}, {\"id\": 2, \"name\": \"Jane Smith\"}]}",
+          "contentType": "application/json"
+        }
+      ]
+    },
+    {
+      "httpMethod": "GET",
+      "route": "/api/users/{id}",
+      "description": "Single user details (route parameter echoed back)",
+      "responses": [
+        {
+          "kind": "Conditional",
+          "order": 0,
+          "conditionField": "route.id",
+          "conditionOperator": "equals",
+          "conditionValue": "0",
+          "statusCode": 404,
+          "responseBody": "{\"error\": \"User not found\"}",
+          "contentType": "application/json"
+        },
+        {
+          "kind": "Default",
+          "statusCode": 200,
+          "responseBody": "{\"id\": {{ request.route.id }}, \"name\": \"John Doe\", \"email\": \"john@example.com\"}",
+          "contentType": "application/json"
+        }
+      ]
+    },
+    {
+      "httpMethod": "POST",
+      "route": "/api/users",
+      "description": "Create new user",
+      "responses": [
+        {
+          "kind": "Default",
+          "statusCode": 201,
+          "responseBody": "{\"id\": 3, \"name\": \"New User\", \"message\": \"User created successfully\"}",
+          "contentType": "application/json",
+          "headers": [ { "key": "Location", "value": "/api/users/3" } ]
+        }
+      ]
+    },
+    {
+      "httpMethod": "GET",
+      "route": "/api/products",
+      "queryString": "?category=electronics",
+      "description": "Product list by category",
+      "responses": [
+        {
+          "kind": "Default",
+          "statusCode": 200,
+          "responseBody": "{\"products\": [{\"id\": 1, \"name\": \"Laptop\", \"category\": \"electronics\"}]}",
+          "contentType": "application/json"
+        }
+      ]
+    }
+  ]
+}

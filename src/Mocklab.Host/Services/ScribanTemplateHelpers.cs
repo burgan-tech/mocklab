@@ -461,9 +461,9 @@ public static class ScribanTemplateHelpers
     /// <summary>
     /// Returns current UTC date-time as a formatted string.
     /// <paramref name="format"/> defaults to ISO 8601 when omitted.
-    /// Example: {{ now "yyyy-MM-dd" }}
+    /// Example: {{ now_fmt "yyyy-MM-dd" }}
     /// </summary>
-    public static string NowFormatted(string? format = null) =>
+    public static string NowFmt(string? format = null) =>
         DateTime.UtcNow.ToString(format ?? "O", CultureInfo.InvariantCulture);
 
     private static DateTime ShiftDateTime(DateTime dt, double amount, string unit) =>

@@ -1,4 +1,5 @@
-### Mock Response Service Test Requests
+### Mocklab API test requests
+### Every mock carries a `responses` array: exactly one "Default", optional "Conditional" and "Step" responses.
 
 @host = http://localhost:5000
 
@@ -12,52 +13,79 @@ GET {{host}}/_admin/mocks
 ### 2. List only active mocks
 GET {{host}}/_admin/mocks?isActive=true
 
-### 3. Get a specific mock
+### 3. Get a specific mock (with its responses)
 GET {{host}}/_admin/mocks/1
 
-### 4. Add new mock - GET request
+### 4. Add new mock - GET request with a default response only
 POST {{host}}/_admin/mocks
 Content-Type: application/json
 
 {
   "httpMethod": "GET",
   "route": "/api/orders",
-  "statusCode": 200,
-  "responseBody": "{\"orders\": [{\"id\": 1, \"total\": 250.00}, {\"id\": 2, \"total\": 180.50}]}",
-  "contentType": "application/json",
   "description": "Order list",
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    {
+      "kind": "Default",
+      "statusCode": 200,
+      "responseBody": "{\"orders\": [{\"id\": 1, \"total\": 250.00}, {\"id\": 2, \"total\": 180.50}]}",
+      "contentType": "application/json"
+    }
+  ]
 }
 
-### 5. Add new mock - POST request
+### 5. Add new mock - POST request with a Location header and delay on the default response
 POST {{host}}/_admin/mocks
 Content-Type: application/json
 
 {
   "httpMethod": "POST",
   "route": "/api/orders",
-  "statusCode": 201,
-  "responseBody": "{\"id\": 100, \"message\": \"Order created\", \"total\": 350.00}",
-  "contentType": "application/json",
   "description": "Create new order",
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    {
+      "kind": "Default",
+      "statusCode": 201,
+      "responseBody": "{\"id\": 100, \"message\": \"Order created\", \"total\": 350.00}",
+      "contentType": "application/json",
+      "delayMs": 250,
+      "headers": [ { "key": "Location", "value": "/api/orders/100" } ]
+    }
+  ]
 }
 
-### 6. Add new mock - Parameterized route
+### 6. Add new mock - parameterized route + conditional response on the route parameter
 POST {{host}}/_admin/mocks
 Content-Type: application/json
 
 {
   "httpMethod": "GET",
   "route": "/api/orders/{id}",
-  "statusCode": 200,
-  "responseBody": "{\"id\": 1, \"status\": \"completed\", \"total\": 250.00, \"items\": [{\"name\": \"Product A\", \"price\": 250.00}]}",
-  "contentType": "application/json",
   "description": "Order detail",
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    {
+      "kind": "Conditional",
+      "order": 0,
+      "conditionField": "route.id",
+      "conditionOperator": "equals",
+      "conditionValue": "0",
+      "statusCode": 404,
+      "responseBody": "{\"error\": \"Order not found\"}",
+      "contentType": "application/json"
+    },
+    {
+      "kind": "Default",
+      "statusCode": 200,
+      "responseBody": "{\"id\": {{ request.route.id }}, \"status\": \"completed\", \"total\": 250.00}",
+      "contentType": "application/json"
+    }
+  ]
 }
 
-### 7. Add new mock - With query string
+### 7. Add new mock - query string filter
 POST {{host}}/_admin/mocks
 Content-Type: application/json
 
@@ -65,53 +93,111 @@ Content-Type: application/json
   "httpMethod": "GET",
   "route": "/api/search",
   "queryString": "?q=laptop",
-  "statusCode": 200,
-  "responseBody": "{\"query\": \"laptop\", \"results\": [{\"id\": 1, \"name\": \"Gaming Laptop\", \"price\": 1500}]}",
-  "contentType": "application/json",
   "description": "Search results",
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    {
+      "kind": "Default",
+      "statusCode": 200,
+      "responseBody": "{\"query\": \"{{ request.query.q }}\", \"results\": [{\"id\": 1, \"name\": \"Gaming Laptop\", \"price\": 1500}]}",
+      "contentType": "application/json"
+    }
+  ]
 }
 
-### 8. Update mock
+### 8. Add new mock - sequential steps (500 -> 503 -> 200, then wraps)
+POST {{host}}/_admin/mocks
+Content-Type: application/json
+
+{
+  "httpMethod": "POST",
+  "route": "/api/jobs",
+  "description": "Retry testing",
+  "isSequential": true,
+  "isActive": true,
+  "responses": [
+    { "kind": "Default", "statusCode": 200, "responseBody": "{}", "contentType": "application/json" },
+    { "kind": "Step", "order": 0, "statusCode": 500, "responseBody": "{\"error\": \"Internal Server Error\"}", "contentType": "application/json" },
+    { "kind": "Step", "order": 1, "statusCode": 503, "responseBody": "{\"error\": \"Service Unavailable\"}", "contentType": "application/json" },
+    { "kind": "Step", "order": 2, "statusCode": 200, "responseBody": "{\"jobId\": \"{{ guid }}\"}", "contentType": "application/json" }
+  ]
+}
+
+### 9. Update mock (PUT replaces all responses)
 PUT {{host}}/_admin/mocks/1
 Content-Type: application/json
 
 {
   "httpMethod": "GET",
   "route": "/api/users",
-  "statusCode": 200,
-  "responseBody": "{\"users\": [{\"id\": 1, \"name\": \"John Updated\"}, {\"id\": 2, \"name\": \"Jane Updated\"}]}",
-  "contentType": "application/json",
   "description": "Updated user list",
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    {
+      "kind": "Default",
+      "statusCode": 200,
+      "responseBody": "{\"users\": [{\"id\": 1, \"name\": \"John Updated\"}, {\"id\": 2, \"name\": \"Jane Updated\"}]}",
+      "contentType": "application/json"
+    }
+  ]
 }
 
-### 9. Toggle mock active/inactive
+### 10. Toggle mock active/inactive
 PATCH {{host}}/_admin/mocks/1/toggle
 
-### 10. Delete mock
+### 11. Reset the sequence counter of a mock
+POST {{host}}/_admin/mocks/5/sequence/reset
+
+### 12. Delete mock
 DELETE {{host}}/_admin/mocks/5
 
-### 11. Clear all mocks (CAUTION!)
+### 13. Clear all mocks (CAUTION!)
 # DELETE {{host}}/_admin/mocks/clear
 
 ### ============================================
-### MOCK RESPONSE TESTS
+### ADMIN API - Collections
 ### ============================================
 
-### Test 1: User list (seed data)
+### Export a collection (format version 2)
+POST {{host}}/_admin/collections/1/export
+
+### Import a collection (current format; legacy rules/sequenceItems documents are converted)
+POST {{host}}/_admin/collections/import
+Content-Type: application/json
+
+{
+  "formatVersion": 2,
+  "collection": { "name": "Imported APIs", "color": "#22c55e" },
+  "folders": [ { "name": "Profile", "parentFolderIndex": -1 } ],
+  "mocks": [
+    {
+      "httpMethod": "GET",
+      "route": "/api/profile",
+      "folderIndex": 0,
+      "responses": [
+        { "kind": "Default", "statusCode": 200, "responseBody": "{\"name\": \"{{ random_name }}\"}", "contentType": "application/json" }
+      ]
+    }
+  ]
+}
+
+### ============================================
+### MOCK RESPONSE TESTS (sample data: Mocklab:SeedSampleData=true)
+### ============================================
+
+### Test 1: User list
 GET {{host}}/api/users
 
-### Test 2: Single user (parameterized route, seed data)
+### Test 2: Single user (parameterized route, id echoed back)
 GET {{host}}/api/users/123
 
-### Test 3: User with different ID
-GET {{host}}/api/users/456
+### Test 3: Unknown user (conditional response on route.id)
+GET {{host}}/api/users/0
 
-### Test 4: Product list (with category, seed data)
+### Test 4: Product list (with category)
 GET {{host}}/api/products?category=electronics
 
-### Test 5: POST - New user (seed data)
+### Test 5: POST - New user (201 + Location header)
 POST {{host}}/api/users
 Content-Type: application/json
 
@@ -123,26 +209,14 @@ Content-Type: application/json
 ### Test 6: Undefined route (should return 404)
 GET {{host}}/api/undefined/route
 
-### Test 7: PUT request
-PUT {{host}}/api/users/1
-Content-Type: application/json
-
-{
-  "name": "Updated Name",
-  "email": "updated@example.com"
-}
-
-### Test 8: DELETE request
-DELETE {{host}}/api/users/1
-
-### Test 9: Order list (if created above)
-GET {{host}}/api/orders
-
-### Test 10: Order detail (if created above)
+### Test 7: Order detail (if created above)
 GET {{host}}/api/orders/123
 
-### Test 11: Search (if created above)
+### Test 8: Search (if created above)
 GET {{host}}/api/search?q=laptop
+
+### Test 9: Sequential job endpoint (if created above; call repeatedly)
+POST {{host}}/api/jobs
 
 ### ============================================
 ### EDGE CASE TESTS

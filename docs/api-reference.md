@@ -9,7 +9,7 @@
 | `GET` | `/_admin/mocks` | List all mocks |
 | `GET` | `/_admin/mocks?isActive=true` | List active mocks only |
 | `GET` | `/_admin/mocks?collectionId=1` | List mocks by collection |
-| `GET` | `/_admin/mocks/{id}` | Get a specific mock (includes rules & sequences) |
+| `GET` | `/_admin/mocks/{id}` | Get a specific mock with all its responses |
 | `POST` | `/_admin/mocks` | Create a new mock |
 | `PUT` | `/_admin/mocks/{id}` | Update a mock |
 | `DELETE` | `/_admin/mocks/{id}` | Delete a mock |
@@ -70,42 +70,86 @@ Data buckets are named JSON datasets attached to a collection, for use in Scriba
 
 ## Mock Response Model
 
+A mock describes **which requests it matches** and owns a list of **responses**. Every response — the default,
+each conditional response and each sequence step — has the same shape: status code, body, content type, optional
+delay and headers.
+
 ```json
 {
   "id": 1,
   "httpMethod": "GET",
-  "route": "/api/users",
-  "queryString": "?page=1",
+  "route": "/api/users/{id}",
+  "queryString": null,
   "requestBody": null,
-  "statusCode": 200,
-  "responseBody": "{\"users\": []}",
-  "contentType": "application/json",
-  "description": "User list",
-  "delayMs": null,
+  "description": "User detail",
   "collectionId": null,
+  "folderId": null,
   "isSequential": false,
   "isActive": true,
   "createdAt": "2026-01-30T10:00:00Z",
   "updatedAt": null,
-  "rules": [],
-  "sequenceItems": []
+  "responses": [
+    {
+      "kind": "Default",
+      "order": 0,
+      "statusCode": 200,
+      "responseBody": "{\"id\": {{ request.route.id }}, \"name\": \"John\"}",
+      "contentType": "application/json",
+      "delayMs": null,
+      "headers": [ { "key": "Cache-Control", "value": "no-store" } ]
+    },
+    {
+      "kind": "Conditional",
+      "order": 0,
+      "conditionField": "route.id",
+      "conditionOperator": "equals",
+      "conditionValue": "0",
+      "statusCode": 404,
+      "responseBody": "{\"error\": \"User not found\"}",
+      "contentType": "application/json",
+      "delayMs": null,
+      "headers": []
+    }
+  ]
 }
 ```
+
+**Mock fields**
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `httpMethod` | `string` | Yes | HTTP method: `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS` |
-| `route` | `string` | Yes | Route pattern to match (e.g. `/api/users`) |
+| `route` | `string` | Yes | Route pattern to match (e.g. `/api/users`, `/api/users/{id}`) |
 | `queryString` | `string` | No | Query string filter (e.g. `?category=electronics`) |
-| `requestBody` | `string` | No | Expected request body for matching |
-| `statusCode` | `int` | Yes | HTTP status code to return |
-| `responseBody` | `string` | Yes | Response body to return (supports template variables) |
-| `contentType` | `string` | Yes | Content-Type header (e.g. `application/json`) |
+| `requestBody` | `string` | No | Fragment that must be contained in the incoming body |
 | `description` | `string` | No | Human-readable description |
-| `delayMs` | `int?` | No | Response delay in milliseconds |
 | `collectionId` | `int?` | No | Parent collection ID |
-| `isSequential` | `bool` | No | Enable sequential response mode |
+| `folderId` | `int?` | No | Folder inside the collection (requires `collectionId`) |
+| `isSequential` | `bool` | No | Serve `Step` responses in order instead of evaluating conditionals |
 | `isActive` | `bool` | Yes | Whether the mock is active |
+| `responses` | `array` | Yes | Exactly one `Default`, any number of `Conditional` and `Step` responses |
+
+**Response fields** (`responses[]`)
+
+| Field | Type | Description |
+|---|---|---|
+| `kind` | `"Default" \| "Conditional" \| "Step"` | Role of the response (see [Responses](#responses)) |
+| `order` | `int` | Priority for conditionals (lower first) and position for steps (0-based); ignored for the default |
+| `conditionField` | `string` | Conditional only. What to inspect: `header.X`, `query.page`, `body.amount`, `route.id`, `cookie.name`, `method`, `path` |
+| `conditionOperator` | `string` | Conditional only. `equals`, `notEquals`, `contains`, `startsWith`, `endsWith`, `regex`, `exists`, `notExists`, `greaterThan`, `lessThan` |
+| `conditionValue` | `string` | Conditional only. Value to compare against (unused by `exists` / `notExists`) |
+| `statusCode` | `int` | HTTP status code |
+| `responseBody` | `string` | Body; processed as a Scriban template |
+| `contentType` | `string` | Content-Type header |
+| `delayMs` | `int?` | Delay before responding, in milliseconds |
+| `headers` | `array` | `[{ "key", "value" }]`; values are processed as Scriban templates |
+
+Validation on create/update:
+
+- exactly one response with `kind: "Default"` is required;
+- a `Conditional` response must have a non-empty `conditionField` (use the default response for the "else" case);
+- the same condition (field + operator + value) can appear only once per mock;
+- the same method + route can exist only once per collection.
 
 ---
 
@@ -128,31 +172,42 @@ Content-Type: application/json
 
 ### Import a Collection
 
-Import a collection with its mocks in a single request:
+Import a collection with its folders and mocks in a single request. The body is the export document
+(`formatVersion: 2`):
 
 ```http
 POST /_admin/collections/import
 Content-Type: application/json
 
 {
-  "collection": {
-    "name": "User APIs",
-    "description": "User management endpoints",
-    "color": "#22c55e"
-  },
+  "formatVersion": 2,
+  "collection": { "name": "User APIs", "description": "User management endpoints", "color": "#22c55e" },
+  "folders": [ { "name": "Profile", "color": null, "parentFolderIndex": -1 } ],
   "mocks": [
     {
       "httpMethod": "GET",
       "route": "/api/users/profile",
-      "statusCode": 200,
-      "responseBody": "{\"id\": 1, \"name\": \"Mehmet\"}",
-      "contentType": "application/json",
       "description": "User profile",
-      "isActive": true
+      "isActive": true,
+      "folderIndex": 0,
+      "responses": [
+        { "kind": "Default", "statusCode": 200, "responseBody": "{\"id\": 1, \"name\": \"Mehmet\"}", "contentType": "application/json" }
+      ]
     }
   ]
 }
 ```
+
+Folders reference their parent by index into `folders` (`-1` = root); mocks reference their folder with
+`folderIndex`. Mocks with the same method + route inside one document are imported once.
+
+**Legacy documents (format 1)** are still accepted: a mock with `statusCode` / `responseBody` / `delayMs` on the
+mock itself plus `rules[]` (with `priority` and `responseHeaders`) and `sequenceItems[]` is converted on import.
+A legacy rule without `conditionField` (the old "catch-all" rule) becomes the default response; rules with a
+higher priority number than that catch-all were unreachable and are dropped. Rules inherit the mock-level `delayMs`.
+
+The same importer runs for the `Mocklab:SeedDirectory` JSON files at startup (skipping collections whose name
+already exists) and for `Mocklab:SeedSampleData`.
 
 ### Export a Collection
 
@@ -160,51 +215,63 @@ Content-Type: application/json
 POST /_admin/collections/3/export
 ```
 
-Returns the collection and its mocks in the same format as import, making it easy to share between environments.
+Returns the collection, its folders and mocks (with all responses) in the import format above.
 
 ---
 
-## Conditional Response Rules
+## Responses
 
-Rules let a single mock endpoint return different responses based on the incoming request. Rules are evaluated in **priority order** (ascending) and the **first match wins**. If no rule matches, the default mock response is returned.
+Each mock has one **default** response and may have **conditional** responses and **sequence steps**. All three
+kinds carry their own status, body, content type, headers and delay. Resolution for a matched mock:
 
-**Default / catch-all rule:** A rule with an empty `conditionField` always matches. Use it as the last rule (highest priority number) to act as an `else` branch — it fires when no earlier conditional rule matched.
+```
+isSequential?  yes -> next Step in `order` (wraps around); no steps -> Default
+               no  -> first Conditional (by `order`) whose condition matches; none -> Default
+```
 
-> Rules and sequential mode are mutually exclusive. If `isSequential` is true, rules are not evaluated.
+### Conditional Responses
 
-### Rule Model
+A conditional response is returned when its condition matches the incoming request. Conditionals are evaluated
+in `order` (ascending) and the **first match wins**; when none matches the default response is returned, so the
+default is the `else` branch.
+
+> Conditionals are skipped when `isSequential` is true.
 
 ```json
 {
+  "kind": "Conditional",
+  "order": 0,
   "conditionField": "header.Authorization",
   "conditionOperator": "notExists",
   "conditionValue": null,
   "statusCode": 401,
   "responseBody": "{\"error\": \"Token required\"}",
   "contentType": "application/json",
-  "priority": 0
+  "headers": [ { "key": "WWW-Authenticate", "value": "Bearer" } ]
 }
 ```
 
-### Condition Fields (FieldScope + CustomField)
+#### Condition Fields (FieldScope + CustomField)
 
-Rules target a value using a logical **condition field**. In the UI this is configured as **Field Scope** (where to look) plus **Custom Field** (path or key within that scope). The API stores a single `conditionField` string derived from both.
+In the UI a condition is configured as **Field Scope** (where to look) plus **Field** (key or path within that
+scope). The API stores a single `conditionField` string:
 
-| conditionField format | Field Scope | Custom Field | Description |
+| conditionField format | Field Scope | Field | Description |
 |---|---|---|---|
 | `body.propertyPath` | Body | JSON path (dot-notation) | Request body, e.g. `body.amount`, `body.user.name` |
 | `header.HeaderName` | Header | Header name | Request header, e.g. `header.Authorization`, `header.X-Api-Key` |
 | `query.paramName` | Query parameter | Query key | Query string, e.g. `query.page`, `query.filter` |
-| `route.paramName` | Route parameter | Route param name | From mock route template (e.g. `/api/users/{id}` → `route.id`) |
+| `route.paramName` | Route parameter | Route param name | From the mock route template (`/api/users/{id}` → `route.id`) |
 | `method` | Method | (none) | HTTP method: `GET`, `POST`, etc. |
 | `path` | Path | (none) | Full request path |
 | `cookie.name` | Cookie | Cookie name | Request cookie, e.g. `cookie.sessionId` |
 
-### Condition Operators
+#### Condition Operators
 
 | Operator | Description | Example |
 |---|---|---|
 | `equals` | Exact match (case-insensitive) | `header.Authorization` equals `Bearer valid-token` |
+| `notEquals` | Negated exact match | `query.env` notEquals `prod` |
 | `contains` | Substring match | `body.name` contains `John` |
 | `startsWith` | Prefix match | `header.Authorization` startsWith `Bearer` |
 | `endsWith` | Suffix match | `path` endsWith `/details` |
@@ -214,104 +281,56 @@ Rules target a value using a logical **condition field**. In the UI this is conf
 | `greaterThan` | Numeric comparison | `body.amount` greaterThan `10000` |
 | `lessThan` | Numeric comparison | `body.amount` lessThan `0` |
 
-### Example: Auth-Based Responses
+#### Example: Auth-Based Responses
 
-Create a mock for `GET /api/secure-data` with these rules:
+`GET /api/secure-data`:
 
-| Priority | Condition | Response |
-|---|---|---|
-| 0 | `header.Authorization` notExists | 401 `{"error": "Token required"}` |
-| 1 | `header.Authorization` equals `Bearer expired` | 403 `{"error": "Token expired"}` |
-| - | *(default, no rule match)* | 200 `{"data": "secret"}` |
-
-```bash
-# No token -> 401
-curl http://localhost:5000/api/secure-data
-
-# Expired token -> 403
-curl -H "Authorization: Bearer expired" http://localhost:5000/api/secure-data
-
-# Valid token -> 200
-curl -H "Authorization: Bearer valid-token" http://localhost:5000/api/secure-data
-```
-
-### Example: Body-Based Responses
-
-Create a mock for `POST /api/payments` with rules:
-
-| Priority | Condition | Response |
-|---|---|---|
-| 0 | `body.amount` greaterThan `10000` | 400 `{"error": "Daily limit exceeded"}` |
-| 1 | `body.currency` equals `BTC` | 422 `{"error": "Unsupported currency"}` |
-| - | *(default)* | 200 `{"status": "approved"}` |
+| Kind | order | Condition | Response |
+|---|---|---|---|
+| Conditional | 0 | `header.Authorization` notExists | 401 `{"error": "Token required"}` |
+| Conditional | 1 | `header.Authorization` equals `Bearer expired` | 403 `{"error": "Token expired"}` |
+| Default | - | *(no conditional matched)* | 200 `{"data": "secret"}` |
 
 ```bash
-# Normal payment -> 200
-curl -X POST http://localhost:5000/api/payments \
-  -H "Content-Type: application/json" \
-  -d '{"amount": 500, "currency": "TRY"}'
-
-# High amount -> 400
-curl -X POST http://localhost:5000/api/payments \
-  -H "Content-Type: application/json" \
-  -d '{"amount": 15000, "currency": "TRY"}'
-
-# Unsupported currency -> 422
-curl -X POST http://localhost:5000/api/payments \
-  -H "Content-Type: application/json" \
-  -d '{"amount": 500, "currency": "BTC"}'
+curl http://localhost:5000/api/secure-data                                        # -> 401
+curl -H "Authorization: Bearer expired" http://localhost:5000/api/secure-data     # -> 403
+curl -H "Authorization: Bearer valid-token" http://localhost:5000/api/secure-data # -> 200
 ```
 
-### Example: If/Else Pattern with Default Rule
+#### Example: Body-Based Responses
 
-A rule with an **empty `conditionField`** always matches. Place it last (highest priority number) to create an `else` branch that fires whenever no earlier conditional rule matched.
+`POST /api/payments`:
 
-Create a mock for `POST /api/accounts/transfer` with these rules:
-
-| Priority | conditionField | Operator | conditionValue | Response |
-|---|---|---|---|---|
-| 0 | `body.accountType` | equals | `SAVINGS` | 200 savings-specific response |
-| 1 | *(empty — default)* | — | — | 200 general response |
+| Kind | order | Condition | Response |
+|---|---|---|---|
+| Conditional | 0 | `body.amount` greaterThan `10000` | 400 `{"error": "Daily limit exceeded"}` |
+| Conditional | 1 | `body.currency` equals `BTC` | 422 `{"error": "Unsupported currency"}` |
+| Default | - | | 200 `{"status": "approved", "echo": "{{ request.body.currency }}"}` |
 
 ```bash
-# POST with accountType=SAVINGS -> rule 0 matches
-curl -X POST http://localhost:5000/api/accounts/transfer \
-  -H "Content-Type: application/json" \
-  -d '{"accountType": "SAVINGS", "amount": 1000}'
-
-# POST with any other accountType -> rule 0 skipped, default rule (priority 1) matches
-curl -X POST http://localhost:5000/api/accounts/transfer \
-  -H "Content-Type: application/json" \
-  -d '{"accountType": "CHECKING", "amount": 500}'
+curl -X POST http://localhost:5000/api/payments -H "Content-Type: application/json" -d '{"amount": 500, "currency": "TRY"}'    # -> 200
+curl -X POST http://localhost:5000/api/payments -H "Content-Type: application/json" -d '{"amount": 15000, "currency": "TRY"}'  # -> 400
+curl -X POST http://localhost:5000/api/payments -H "Content-Type: application/json" -d '{"amount": 500, "currency": "BTC"}'    # -> 422
 ```
 
-> The default rule response body can also use template variables such as `{{ request.body.accountType }}` to echo fields from the incoming request.
+> The default response body and headers can use template variables such as `{{ request.body.accountType }}`
+> to echo fields from the incoming request — there is no need for a separate "catch-all rule".
 
----
+### Sequential Responses
 
-## Sequential Responses
-
-Sequential mode makes a mock cycle through a series of responses. Each request returns the next step in the sequence, wrapping around to the beginning when the end is reached. Sequence state is held **in-memory** and resets on application restart.
-
-> Sequential mode and rules are mutually exclusive. When `isSequential` is true, rules are skipped.
-
-### Sequence Item Model
+Sequential mode makes a mock cycle through its `Step` responses. Each request returns the next step in `order`,
+wrapping around after the last one. With `isSequential: true` and no steps the default response is served.
+Sequence state is held **in-memory** and resets on application restart (and when the mock is updated).
 
 ```json
-{
-  "order": 0,
-  "statusCode": 500,
-  "responseBody": "{\"error\": \"Internal Server Error\"}",
-  "contentType": "application/json",
-  "delayMs": null
-}
+{ "kind": "Step", "order": 0, "statusCode": 500, "responseBody": "{\"error\": \"Internal Server Error\"}", "contentType": "application/json", "delayMs": null, "headers": [] }
 ```
 
-### Example: Retry Testing
+#### Example: Retry Testing
 
-A mock for `POST /api/orders` with `isSequential: true` and three steps:
+`POST /api/orders` with `isSequential: true` and three steps:
 
-| Step | Status | Body |
+| order | Status | Body |
 |---|---|---|
 | 0 | 500 | `{"error": "Internal Server Error"}` |
 | 1 | 503 | `{"error": "Service Unavailable"}` |
@@ -324,29 +343,26 @@ curl -X POST http://localhost:5000/api/orders   # -> 200 (success!)
 curl -X POST http://localhost:5000/api/orders   # -> 500 (wrap-around)
 ```
 
-### Example: Rate Limiting
+#### Example: Rate Limiting
 
-| Step | Status | Body |
+| order | Status | Body |
 |---|---|---|
 | 0 | 200 | `{"data": "OK"}` |
 | 1 | 200 | `{"data": "OK"}` |
 | 2 | 429 | `{"error": "Too Many Requests", "retryAfter": 60}` |
 
-### Resetting Sequences
+#### Resetting Sequences
 
 ```bash
-# Reset a specific mock's sequence counter
-curl -X POST http://localhost:5000/_admin/mocks/5/sequence/reset
-
-# Reset all sequence counters
-curl -X POST http://localhost:5000/_admin/mocks/sequence/reset-all
+curl -X POST http://localhost:5000/_admin/mocks/5/sequence/reset   # one mock
+curl -X POST http://localhost:5000/_admin/mocks/sequence/reset-all # all mocks
 ```
 
 ---
 
 ## Dynamic Template Variables (Scriban)
 
-Response bodies and rule response header values (when a rule matches) are processed with **Scriban**. You can use full Scriban syntax: `{{ expression }}` for output, `{{ for x in items }} ... {{ end }}`, `{{ if condition }} ... {{ else }} ... {{ end }}`, and any expression.
+Response bodies and header values of every response (default, conditional, step) are processed with **Scriban**. You can use full Scriban syntax: `{{ expression }}` for output, `{{ for x in items }} ... {{ end }}`, `{{ if condition }} ... {{ else }} ... {{ end }}`, and any expression.
 
 **Backward compatibility:** Legacy `{{$variable}}` placeholders are still supported and are converted to Scriban automatically (e.g. `{{$randomUUID}}` → `{{ guid }}`).
 
@@ -574,20 +590,17 @@ So if your response still contains literal `{{ ... }}` text, check the `X-Mockla
 
 ## Response Delays
 
-Add artificial latency to mock responses for testing timeout handling, loading states, and slow network scenarios.
-
-### Mock-Level Delay
-
-Set `delayMs` on the mock to apply a delay to all requests:
+Add artificial latency for testing timeout handling, loading states and slow networks. `delayMs` lives on each
+response, so the default, every conditional response and every sequence step can have its own delay (0-30000 ms).
 
 ```json
 {
   "httpMethod": "GET",
   "route": "/api/reports/heavy",
-  "statusCode": 200,
-  "responseBody": "{\"report\": \"data\"}",
-  "delayMs": 3000,
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    { "kind": "Default", "statusCode": 200, "responseBody": "{\"report\": \"data\"}", "contentType": "application/json", "delayMs": 3000 }
+  ]
 }
 ```
 
@@ -596,17 +609,13 @@ curl http://localhost:5000/api/reports/heavy
 # Response arrives after ~3 seconds
 ```
 
-### Sequence-Step Delay
+A typical sequence with increasing latency:
 
-Each sequence step can override the mock-level delay:
-
-| Step | Status | DelayMs | Behavior |
-|---|---|---|---|
-| 0 | 200 | 100 | Fast |
-| 1 | 200 | 2000 | Slower |
-| 2 | 200 | 5000 | Very slow |
-
-Sequence-step delay takes priority over mock-level delay. If a step has no `delayMs`, the mock-level delay is used as fallback.
+| order | Status | delayMs |
+|---|---|---|
+| 0 | 200 | 100 |
+| 1 | 200 | 2000 |
+| 2 | 200 | 5000 |
 
 ---
 
@@ -673,15 +682,22 @@ Content-Type: application/json
 {
   "httpMethod": "GET",
   "route": "/api/products",
-  "statusCode": 200,
-  "responseBody": "{\"products\": [{\"id\": 1, \"name\": \"Laptop\"}]}",
-  "contentType": "application/json",
   "description": "Product list",
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    {
+      "kind": "Default",
+      "statusCode": 200,
+      "responseBody": "{\"products\": [{\"id\": 1, \"name\": \"Laptop\"}]}",
+      "contentType": "application/json"
+    }
+  ]
 }
 ```
 
 ### Update a Mock
+
+`PUT` replaces the mock and **all** of its responses; send the complete list.
 
 ```http
 PUT /_admin/mocks/1
@@ -690,11 +706,13 @@ Content-Type: application/json
 {
   "httpMethod": "GET",
   "route": "/api/products",
-  "statusCode": 200,
-  "responseBody": "{\"products\": [{\"id\": 1, \"name\": \"Updated Laptop\"}]}",
-  "contentType": "application/json",
   "description": "Updated product list",
-  "isActive": true
+  "isActive": true,
+  "responses": [
+    { "kind": "Default", "statusCode": 200, "responseBody": "{\"products\": [{\"id\": 1, \"name\": \"Updated Laptop\"}]}", "contentType": "application/json" },
+    { "kind": "Conditional", "order": 0, "conditionField": "query.page", "conditionOperator": "greaterThan", "conditionValue": "1",
+      "statusCode": 200, "responseBody": "{\"products\": []}", "contentType": "application/json" }
+  ]
 }
 ```
 
@@ -788,11 +806,11 @@ If `RoutePrefix` is configured (e.g. `"mock"`), only requests under that prefix 
 When a request arrives at the catch-all controller:
 
 ```
-1. Route matching      -> Find mock by method + route
-2. Sequential check    -> If isSequential, get next step
-3. Rule evaluation     -> If not sequential, evaluate rules in priority order
-4. Delay               -> Apply delayMs (sequence-step or mock-level)
-5. Template processing -> Replace {{$variables}} in response body
+1. Route matching      -> Find the mock by method + route (exact, parametric, contains)
+2. Response resolution -> isSequential ? next Step : first matching Conditional, else Default
+3. Headers             -> Write the response's headers (values are templates)
+4. Delay               -> Apply the response's delayMs
+5. Template processing -> Render the response body with Scriban
 6. Logging             -> Log request details to database
 7. Response            -> Return processed response
 ```
