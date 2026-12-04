@@ -137,7 +137,7 @@ Releases are built and published automatically via GitHub Actions (`.github/work
 - **Outputs:** A Docker image is published to GitHub Container Registry (`ghcr.io/<org>/mocklab`) and the **Mocklab.Host** NuGet package is published to NuGet.org.
 - **Version:** On `release-vX.Y` branches, the next unused patch version (e.g. `1.0.0`, `1.0.1`) is used. You can override the version when triggering the workflow manually.
 - **Required secrets:**
-  - `NUGET_API_KEY` — for NuGet publish (create at [NuGet.org](https://www.nuget.org/account/apikeys)).
+  - `NUGET_USER` — the nuget.org profile name (not e-mail) that owns the Trusted Publishing policy. NuGet publish uses [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) (OIDC, via `NuGet/login`) instead of a long-lived API key; the policy on nuget.org must match this repository and the `build-and-publish.yml` workflow file name.
   - `APP_ID` and `APP_PRIVATE_KEY` — GitHub App credentials used for checkout and pushing the Docker image to GHCR (same pattern as other org repos).
 
 ## License
