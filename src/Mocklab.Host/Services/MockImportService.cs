@@ -59,10 +59,9 @@ public class MockImportService(
 
         var method = (parsed.Method ?? HttpConstants.MethodGet).Trim().ToUpperInvariant();
         var route = (uri.AbsolutePath ?? "/").Trim();
-        var exists = await _dbContext.MockResponses.AnyAsync(m =>
-            m.CollectionId == null &&
-            (m.HttpMethod ?? "").Trim().ToUpperInvariant() == method &&
-            (m.Route ?? "").Trim() == route);
+        // Stored values are already normalized, so this compares in SQL.
+        var exists = await _dbContext.MockResponses
+            .AnyAsync(m => m.CollectionId == null && m.HttpMethod == method && m.Route == route);
         if (exists)
             return ImportResult.Fail("A mock with the same HTTP method and route already exists (no collection).");
 
@@ -72,12 +71,10 @@ public class MockImportService(
             Route = route,
             QueryString = string.IsNullOrEmpty(uri.Query) ? null : uri.Query,
             RequestBody = parsed.Body,
-            StatusCode = (int)response.StatusCode,
-            ResponseBody = responseBody,
-            ContentType = responseContentType,
             Description = $"Imported from cURL: {parsed.Method} {uri.Host}{uri.AbsolutePath}",
             IsActive = true,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            Responses = { ResponseVariant.CreateDefault((int)response.StatusCode, responseBody, responseContentType) }
         };
 
         _dbContext.MockResponses.Add(mock);
@@ -85,7 +82,7 @@ public class MockImportService(
 
         _logger.LogInformation(
             "Mock imported from cURL: Id={Id}, Method={Method}, Route={Route}, StatusCode={StatusCode}",
-            mock.Id, mock.HttpMethod, mock.Route, mock.StatusCode);
+            mock.Id, mock.HttpMethod, mock.Route, (int)response.StatusCode);
 
         return ImportResult.SingleMock(mock);
     }
@@ -137,9 +134,7 @@ public class MockImportService(
             .Where(m => m.CollectionId == null)
             .Select(m => new { m.HttpMethod, m.Route })
             .ToListAsync();
-        var existingKeys = existingRows
-            .Select(x => ((x.HttpMethod ?? "").Trim().ToUpperInvariant(), (x.Route ?? "").Trim()))
-            .ToHashSet();
+        var existingKeys = existingRows.Select(x => (x.HttpMethod, x.Route)).ToHashSet();
         var seen = new HashSet<(string Method, string Route)>();
         var toAdd = new List<MockResponse>();
         foreach (var mock in mocks)
@@ -198,12 +193,10 @@ public class MockImportService(
         {
             HttpMethod = method.ToUpperInvariant(),
             Route = route,
-            StatusCode = statusCode,
-            ResponseBody = responseBody,
-            ContentType = contentType,
             Description = description,
             IsActive = true,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            Responses = { ResponseVariant.CreateDefault(statusCode, responseBody, contentType) }
         };
     }
 

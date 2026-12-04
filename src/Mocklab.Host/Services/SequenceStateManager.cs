@@ -4,7 +4,7 @@ namespace Mocklab.Host.Services;
 
 /// <summary>
 /// In-memory implementation of sequence state management.
-/// Uses ConcurrentDictionary for thread-safe counter tracking.
+/// Counters live in this singleton's memory only; read-and-advance is serialized with a lock.
 /// State is lost on application restart by design — sequences reset on deploy.
 /// </summary>
 public class SequenceStateManager : ISequenceStateManager
@@ -15,26 +15,26 @@ public class SequenceStateManager : ISequenceStateManager
     {
         if (totalItems <= 0) return 0;
 
-        // Atomically get the current value and increment
-        var currentIndex = _counters.AddOrUpdate(
-            mockId,
-            0,                          // If key doesn't exist, start at 0
-            (_, current) => current     // If key exists, return current value (we'll increment after)
-        );
-
-        // Advance the counter for next call (with wrap-around)
-        _counters[mockId] = (currentIndex + 1) % totalItems;
-
-        return currentIndex;
+        // Read-and-advance must be one step: two concurrent requests would otherwise read the same index and
+        // serve the same step twice. ConcurrentDictionary's update delegates are not atomic, hence the lock.
+        lock (_counters)
+        {
+            // The modulo also covers a counter left over from a longer sequence.
+            var index = _counters.GetValueOrDefault(mockId) % totalItems;
+            _counters[mockId] = (index + 1) % totalItems;
+            return index;
+        }
     }
 
     public void Reset(int mockId)
     {
-        _counters.TryRemove(mockId, out _);
+        lock (_counters)
+            _counters.TryRemove(mockId, out _);
     }
 
     public void ResetAll()
     {
-        _counters.Clear();
+        lock (_counters)
+            _counters.Clear();
     }
 }

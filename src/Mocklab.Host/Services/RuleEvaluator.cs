@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Mocklab.Host.Models;
@@ -5,8 +7,8 @@ using Mocklab.Host.Models;
 namespace Mocklab.Host.Services;
 
 /// <summary>
-/// Evaluates conditional response rules against incoming HTTP requests.
-/// Rules are evaluated in priority order (ascending). The first matching rule wins.
+/// Evaluates conditional responses against incoming HTTP requests.
+/// Candidates are evaluated in Order (ascending). The first matching response wins.
 /// </summary>
 public class RuleEvaluator : IRuleEvaluator
 {
@@ -17,24 +19,26 @@ public class RuleEvaluator : IRuleEvaluator
         _logger = logger;
     }
 
-    public MockResponseRule? Evaluate(IEnumerable<MockResponseRule> rules, HttpRequest request, string? requestBody, string? matchedRouteTemplate = null, string? requestPath = null)
+    public ResponseVariant? Evaluate(IEnumerable<ResponseVariant> conditionals, HttpRequest request, string? requestBody, string? matchedRouteTemplate = null, string? requestPath = null)
     {
-        var orderedRules = rules.OrderBy(r => r.Priority);
+        var ordered = conditionals
+            .Where(r => r.Kind == ResponseKind.Conditional)
+            .OrderBy(r => r.Order);
         var routeParams = ExtractRouteParameters(matchedRouteTemplate, requestPath);
 
-        foreach (var rule in orderedRules)
+        foreach (var rule in ordered)
         {
-            // No condition defined → catch-all / default rule (matches every request)
             if (string.IsNullOrEmpty(rule.ConditionField))
             {
-                _logger.LogInformation("Rule matched (no condition / default): Id={RuleId}", rule.Id);
-                return rule;
+                // Validation prevents this; a condition-less conditional can never match.
+                _logger.LogWarning("Conditional response Id={RuleId} has no conditionField and is skipped", rule.Id);
+                continue;
             }
 
             try
             {
                 var fieldValue = ExtractFieldValue(rule.ConditionField, request, requestBody, routeParams);
-                var matches = EvaluateCondition(fieldValue, rule.ConditionOperator, rule.ConditionValue);
+                var matches = EvaluateCondition(fieldValue, rule.ConditionOperator ?? "equals", rule.ConditionValue);
 
                 if (matches)
                 {
@@ -145,37 +149,49 @@ public class RuleEvaluator : IRuleEvaluator
         if (string.IsNullOrEmpty(routeTemplate) || string.IsNullOrEmpty(requestPath))
             return null;
 
-        // Find parameter names: {id}, {postId}, etc.
-        var paramNames = new List<string>();
-        var paramRegex = new Regex(@"\{(\w+)\}");
-        var match = paramRegex.Match(routeTemplate);
-        while (match.Success)
-        {
-            if (!paramNames.Contains(match.Groups[1].Value))
-                paramNames.Add(match.Groups[1].Value);
-            match = match.NextMatch();
-        }
-
-        if (paramNames.Count == 0)
+        var route = RoutePatterns.GetOrAdd(routeTemplate, BuildRoutePattern);
+        if (route == null)
             return null;
 
-        // Build regex: escape literal parts and replace \{param\} with (?<param>[^/]+)
-        var pattern = Regex.Escape(routeTemplate);
-        pattern = Regex.Replace(pattern, @"\\\{(\w+)\\\}", "(?<$1>[^/]+)");
-        pattern = "^" + pattern + "$";
-
-        var routeRegex = new Regex(pattern, RegexOptions.Compiled);
-        var pathMatch = routeRegex.Match(requestPath);
+        var pathMatch = route.Regex.Match(requestPath);
         if (!pathMatch.Success)
             return null;
 
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in paramNames)
+        foreach (var name in route.ParamNames)
         {
             if (pathMatch.Groups.TryGetValue(name, out var group) && group.Success)
                 result[name] = group.Value;
         }
         return result;
+    }
+
+    private sealed record RoutePattern(Regex Regex, string[] ParamNames);
+
+    /// <summary>
+    /// Compiled pattern per route template (null for templates without parameters). Compiling is the expensive part
+    /// and this runs for every parametric candidate on every request; the set of templates is small and stable.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, RoutePattern?> RoutePatterns = new(StringComparer.Ordinal);
+
+    private static RoutePattern? BuildRoutePattern(string routeTemplate)
+    {
+        // Find parameter names: {id}, {postId}, etc.
+        var paramNames = Regex.Matches(routeTemplate, @"\{(\w+)\}")
+            .Select(m => m.Groups[1].Value)
+            .Distinct()
+            .ToArray();
+
+        if (paramNames.Length == 0)
+            return null;
+
+        // Build regex: escape literal parts and replace the escaped placeholder with (?<param>[^/]+).
+        // Regex.Escape escapes '{' but NOT '}', so the escaped template reads "\{id}" — match the
+        // closing brace with an optional backslash to stay correct if that ever changes.
+        var pattern = Regex.Escape(routeTemplate);
+        pattern = Regex.Replace(pattern, @"\\\{(\w+)\\?\}", "(?<$1>[^/]+)");
+
+        return new RoutePattern(new Regex("^" + pattern + "$", RegexOptions.Compiled), paramNames);
     }
 
     /// <summary>
@@ -251,7 +267,8 @@ public class RuleEvaluator : IRuleEvaluator
         if (fieldValue == null || conditionValue == null)
             return false;
 
-        if (double.TryParse(fieldValue, out var fieldNum) && double.TryParse(conditionValue, out var conditionNum))
+        if (double.TryParse(fieldValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var fieldNum) &&
+            double.TryParse(conditionValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var conditionNum))
         {
             return comparison(fieldNum, conditionNum);
         }

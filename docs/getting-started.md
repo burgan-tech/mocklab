@@ -102,6 +102,39 @@ npm run build
 
 Output goes to `wwwroot/_mocklab/` and is served automatically by the middleware at `/_admin/`.
 
+## Running Tests
+
+### Backend (`tests/Mocklab.Tests`, xUnit)
+
+- **Unit**: rule evaluator, sequence state, Scriban processor, template function registry, cURL parser.
+- **Integration** (`WebApplicationFactory<Program>` on a throw-away SQLite file): catch-all matching, mock matcher
+  tiers, mock admin CRUD and bulk operations, folders, data buckets, request logs, collections, export/import round
+  trip (current and legacy format), cURL/OpenAPI import (outbound HTTP is stubbed), seed importer and sample seed.
+- **PostgreSQL smoke** (`tests/Mocklab.Tests/Postgres`): applies the `Mocklab.Migrations.PostgreSql` assembly to a real
+  server and round-trips a mock with headers, conditionals and steps. The server comes from `MOCKLAB_PG_CONNECTION`
+  when set, otherwise from a Testcontainers `postgres:16-alpine` instance (needs Docker). Without either the two tests
+  pass vacuously and print `SKIPPED: ...`; set `MOCKLAB_PG_REQUIRED=1` (as CI does) to make that a failure.
+
+```bash
+# SkipFrontendBuild skips the npm build that Mocklab.Host normally runs before compiling
+dotnet test tests/Mocklab.Tests -p:SkipFrontendBuild=true
+
+# Against an existing PostgreSQL instead of Testcontainers
+MOCKLAB_PG_CONNECTION="Host=localhost;Database=mocklab_tests;Username=postgres;Password=postgres" \
+  dotnet test tests/Mocklab.Tests -p:SkipFrontendBuild=true
+```
+
+### Frontend (`src/Mocklab.Host/frontend`, Vitest)
+
+Pure-function tests for `src/utils/responseVariants.js` (API ⇄ editor conversion of a mock's responses, condition
+field parsing). Component tests are not set up.
+
+```bash
+cd src/Mocklab.Host/frontend
+npm install
+npm test
+```
+
 ## VS Code Debugging
 
 The project includes pre-configured launch configurations:

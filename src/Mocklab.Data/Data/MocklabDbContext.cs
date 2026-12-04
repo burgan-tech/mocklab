@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using Mocklab.Host.Models;
@@ -7,6 +9,7 @@ namespace Mocklab.Host.Data;
 
 public class MocklabDbContext : DbContext
 {
+    private static readonly JsonSerializerOptions HeadersJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _schemaName;
 
     public MocklabDbContext(DbContextOptions<MocklabDbContext> options) : base(options)
@@ -32,9 +35,7 @@ public class MocklabDbContext : DbContext
     public DbSet<RequestLog> RequestLogs { get; set; }
     public DbSet<MockCollection> MockCollections { get; set; }
     public DbSet<MockFolder> MockFolders { get; set; }
-    public DbSet<MockResponseRule> MockResponseRules { get; set; }
-    public DbSet<MockResponseSequenceItem> MockResponseSequenceItems { get; set; }
-    public DbSet<KeyValueEntry> KeyValueEntries { get; set; }
+    public DbSet<ResponseVariant> ResponseVariants { get; set; }
     public DbSet<DataBucket> DataBuckets { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -110,38 +111,27 @@ public class MocklabDbContext : DbContext
                 .HasDatabaseName("IX_RequestLogs_HttpMethod_IsMatched");
         });
 
-        modelBuilder.Entity<MockResponseRule>(entity =>
+        modelBuilder.Entity<ResponseVariant>(entity =>
         {
-            entity.ToTable("MockResponseRules", _schemaName);
+            entity.ToTable("ResponseVariants", _schemaName);
 
-            entity.HasOne(r => r.MockResponse)
-                .WithMany(m => m.Rules)
-                .HasForeignKey(r => r.MockResponseId)
+            entity.HasOne(v => v.MockResponse)
+                .WithMany(m => m.Responses)
+                .HasForeignKey(v => v.MockResponseId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasIndex(r => new { r.MockResponseId, r.Priority })
-                .HasDatabaseName("IX_MockResponseRules_MockResponseId_Priority");
-        });
+            entity.Property(v => v.Headers)
+                .HasConversion(
+                    headers => JsonSerializer.Serialize(headers, HeadersJsonOptions),
+                    json => JsonSerializer.Deserialize<List<ResponseHeaderItem>>(json, HeadersJsonOptions) ?? new List<ResponseHeaderItem>(),
+                    new ValueComparer<List<ResponseHeaderItem>>(
+                        (a, b) => JsonSerializer.Serialize(a, HeadersJsonOptions) == JsonSerializer.Serialize(b, HeadersJsonOptions),
+                        v => JsonSerializer.Serialize(v, HeadersJsonOptions).GetHashCode(),
+                        v => JsonSerializer.Deserialize<List<ResponseHeaderItem>>(JsonSerializer.Serialize(v, HeadersJsonOptions), HeadersJsonOptions) ?? new List<ResponseHeaderItem>()))
+                .HasColumnName("Headers");
 
-        modelBuilder.Entity<MockResponseSequenceItem>(entity =>
-        {
-            entity.ToTable("MockResponseSequenceItems", _schemaName);
-
-            entity.HasOne(s => s.MockResponse)
-                .WithMany(m => m.SequenceItems)
-                .HasForeignKey(s => s.MockResponseId)
-                .OnDelete(DeleteBehavior.Cascade);
-
-            entity.HasIndex(s => new { s.MockResponseId, s.Order })
-                .HasDatabaseName("IX_MockResponseSequenceItems_MockResponseId_Order");
-        });
-
-        modelBuilder.Entity<KeyValueEntry>(entity =>
-        {
-            entity.ToTable("KeyValueEntries", _schemaName);
-
-            entity.HasIndex(k => new { k.OwnerType, k.OwnerId })
-                .HasDatabaseName("IX_KeyValueEntries_OwnerType_OwnerId");
+            entity.HasIndex(v => new { v.MockResponseId, v.Kind, v.Order })
+                .HasDatabaseName("IX_ResponseVariants_MockResponseId_Kind_Order");
         });
     }
 }

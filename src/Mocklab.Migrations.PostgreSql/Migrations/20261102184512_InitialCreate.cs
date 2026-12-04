@@ -16,23 +16,6 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                 name: "mocklab");
 
             migrationBuilder.CreateTable(
-                name: "KeyValueEntries",
-                schema: "mocklab",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "integer", nullable: false)
-                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                    OwnerType = table.Column<string>(type: "text", nullable: false),
-                    OwnerId = table.Column<int>(type: "integer", nullable: false),
-                    Key = table.Column<string>(type: "text", nullable: false),
-                    Value = table.Column<string>(type: "text", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_KeyValueEntries", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
                 name: "MockCollections",
                 schema: "mocklab",
                 columns: table => new
@@ -67,7 +50,8 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                     ResponseStatusCode = table.Column<int>(type: "integer", nullable: false),
                     IsMatched = table.Column<bool>(type: "boolean", nullable: false),
                     Timestamp = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    ResponseTimeMs = table.Column<long>(type: "bigint", nullable: true)
+                    ResponseTimeMs = table.Column<long>(type: "bigint", nullable: true),
+                    TemplateError = table.Column<string>(type: "text", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -144,11 +128,7 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                     Route = table.Column<string>(type: "text", nullable: false),
                     QueryString = table.Column<string>(type: "text", nullable: true),
                     RequestBody = table.Column<string>(type: "text", nullable: true),
-                    StatusCode = table.Column<int>(type: "integer", nullable: false),
-                    ResponseBody = table.Column<string>(type: "text", nullable: false),
-                    ContentType = table.Column<string>(type: "text", nullable: false),
                     Description = table.Column<string>(type: "text", nullable: true),
-                    DelayMs = table.Column<int>(type: "integer", nullable: true),
                     CollectionId = table.Column<int>(type: "integer", nullable: true),
                     FolderId = table.Column<int>(type: "integer", nullable: true),
                     IsSequential = table.Column<bool>(type: "boolean", nullable: false),
@@ -176,52 +156,29 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "MockResponseRules",
+                name: "ResponseVariants",
                 schema: "mocklab",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
                     MockResponseId = table.Column<int>(type: "integer", nullable: false),
-                    ConditionField = table.Column<string>(type: "text", nullable: false),
-                    ConditionOperator = table.Column<string>(type: "text", nullable: false),
+                    Kind = table.Column<int>(type: "integer", nullable: false),
+                    Order = table.Column<int>(type: "integer", nullable: false),
+                    ConditionField = table.Column<string>(type: "text", nullable: true),
+                    ConditionOperator = table.Column<string>(type: "text", nullable: true),
                     ConditionValue = table.Column<string>(type: "text", nullable: true),
                     StatusCode = table.Column<int>(type: "integer", nullable: false),
                     ResponseBody = table.Column<string>(type: "text", nullable: false),
                     ContentType = table.Column<string>(type: "text", nullable: false),
-                    Priority = table.Column<int>(type: "integer", nullable: false)
+                    DelayMs = table.Column<int>(type: "integer", nullable: true),
+                    Headers = table.Column<string>(type: "text", nullable: false)
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_MockResponseRules", x => x.Id);
+                    table.PrimaryKey("PK_ResponseVariants", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_MockResponseRules_MockResponses_MockResponseId",
-                        column: x => x.MockResponseId,
-                        principalSchema: "mocklab",
-                        principalTable: "MockResponses",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "MockResponseSequenceItems",
-                schema: "mocklab",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "integer", nullable: false)
-                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                    MockResponseId = table.Column<int>(type: "integer", nullable: false),
-                    Order = table.Column<int>(type: "integer", nullable: false),
-                    StatusCode = table.Column<int>(type: "integer", nullable: false),
-                    ResponseBody = table.Column<string>(type: "text", nullable: false),
-                    ContentType = table.Column<string>(type: "text", nullable: false),
-                    DelayMs = table.Column<int>(type: "integer", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_MockResponseSequenceItems", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_MockResponseSequenceItems_MockResponses_MockResponseId",
+                        name: "FK_ResponseVariants_MockResponses_MockResponseId",
                         column: x => x.MockResponseId,
                         principalSchema: "mocklab",
                         principalTable: "MockResponses",
@@ -234,12 +191,6 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                 schema: "mocklab",
                 table: "DataBuckets",
                 columns: new[] { "CollectionId", "Name" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_KeyValueEntries_OwnerType_OwnerId",
-                schema: "mocklab",
-                table: "KeyValueEntries",
-                columns: new[] { "OwnerType", "OwnerId" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_MockCollections_Name",
@@ -260,12 +211,6 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                 column: "ParentFolderId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_MockResponseRules_MockResponseId_Priority",
-                schema: "mocklab",
-                table: "MockResponseRules",
-                columns: new[] { "MockResponseId", "Priority" });
-
-            migrationBuilder.CreateIndex(
                 name: "IX_MockResponses_CollectionId",
                 schema: "mocklab",
                 table: "MockResponses",
@@ -284,12 +229,6 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                 columns: new[] { "HttpMethod", "Route", "IsActive" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_MockResponseSequenceItems_MockResponseId_Order",
-                schema: "mocklab",
-                table: "MockResponseSequenceItems",
-                columns: new[] { "MockResponseId", "Order" });
-
-            migrationBuilder.CreateIndex(
                 name: "IX_RequestLogs_HttpMethod_IsMatched",
                 schema: "mocklab",
                 table: "RequestLogs",
@@ -300,6 +239,12 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                 schema: "mocklab",
                 table: "RequestLogs",
                 column: "Timestamp");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ResponseVariants_MockResponseId_Kind_Order",
+                schema: "mocklab",
+                table: "ResponseVariants",
+                columns: new[] { "MockResponseId", "Kind", "Order" });
         }
 
         /// <inheritdoc />
@@ -310,19 +255,11 @@ namespace Mocklab.Migrations.PostgreSql.Migrations
                 schema: "mocklab");
 
             migrationBuilder.DropTable(
-                name: "KeyValueEntries",
-                schema: "mocklab");
-
-            migrationBuilder.DropTable(
-                name: "MockResponseRules",
-                schema: "mocklab");
-
-            migrationBuilder.DropTable(
-                name: "MockResponseSequenceItems",
-                schema: "mocklab");
-
-            migrationBuilder.DropTable(
                 name: "RequestLogs",
+                schema: "mocklab");
+
+            migrationBuilder.DropTable(
+                name: "ResponseVariants",
                 schema: "mocklab");
 
             migrationBuilder.DropTable(
